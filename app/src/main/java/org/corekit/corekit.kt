@@ -807,9 +807,37 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_corekit_checksum_method_ffitransport_encrypt(
     ): Int
+    external fun uniffi_corekit_checksum_method_olmaccount_create_inbound_session(
+    ): Int
+    external fun uniffi_corekit_checksum_method_olmaccount_create_outbound_session(
+    ): Int
+    external fun uniffi_corekit_checksum_method_olmaccount_generate_one_time_keys(
+    ): Int
+    external fun uniffi_corekit_checksum_method_olmaccount_identity_key(
+    ): Int
+    external fun uniffi_corekit_checksum_method_olmaccount_mark_keys_as_published(
+    ): Int
+    external fun uniffi_corekit_checksum_method_olmaccount_one_time_keys(
+    ): Int
+    external fun uniffi_corekit_checksum_method_olmaccount_pickle(
+    ): Int
+    external fun uniffi_corekit_checksum_method_olmsession_decrypt(
+    ): Int
+    external fun uniffi_corekit_checksum_method_olmsession_encrypt(
+    ): Int
+    external fun uniffi_corekit_checksum_method_olmsession_pickle(
+    ): Int
+    external fun uniffi_corekit_checksum_method_olmsession_session_id(
+    ): Int
     external fun uniffi_corekit_checksum_constructor_ffihandshake_initiator(
     ): Int
     external fun uniffi_corekit_checksum_constructor_ffimailboxkeys_derive(
+    ): Int
+    external fun uniffi_corekit_checksum_constructor_olmaccount_from_pickle(
+    ): Int
+    external fun uniffi_corekit_checksum_constructor_olmaccount_new(
+    ): Int
+    external fun uniffi_corekit_checksum_constructor_olmsession_from_pickle(
     ): Int
     external fun ffi_corekit_uniffi_contract_version(
     ): Int
@@ -865,6 +893,42 @@ internal object UniffiLib {
     external fun uniffi_corekit_fn_method_ffitransport_decrypt(`ptr`: Long,`message`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_corekit_fn_method_ffitransport_encrypt(`ptr`: Long,`frame`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_corekit_fn_clone_olmaccount(`handle`: Long,uniffi_out_err: Pointer, 
+    ): Long
+    external fun uniffi_corekit_fn_free_olmaccount(`handle`: Long,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_corekit_fn_constructor_olmaccount_from_pickle(`pickle`: RustBuffer.ByValue,`key`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Long
+    external fun uniffi_corekit_fn_constructor_olmaccount_new(uniffi_out_err: Pointer, 
+    ): Long
+    external fun uniffi_corekit_fn_method_olmaccount_create_inbound_session(`ptr`: Long,`theirIdentityKey`: RustBuffer.ByValue,`preKeyMessage`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_corekit_fn_method_olmaccount_create_outbound_session(`ptr`: Long,`theirIdentityKey`: RustBuffer.ByValue,`theirOneTimeKey`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Long
+    external fun uniffi_corekit_fn_method_olmaccount_generate_one_time_keys(`ptr`: Long,`count`: Int,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_corekit_fn_method_olmaccount_identity_key(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_corekit_fn_method_olmaccount_mark_keys_as_published(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_corekit_fn_method_olmaccount_one_time_keys(`ptr`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_corekit_fn_method_olmaccount_pickle(`ptr`: Long,`key`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_corekit_fn_clone_olmsession(`handle`: Long,uniffi_out_err: Pointer, 
+    ): Long
+    external fun uniffi_corekit_fn_free_olmsession(`handle`: Long,uniffi_out_err: Pointer, 
+    ): Unit
+    external fun uniffi_corekit_fn_constructor_olmsession_from_pickle(`pickle`: RustBuffer.ByValue,`key`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Long
+    external fun uniffi_corekit_fn_method_olmsession_decrypt(`ptr`: Long,`msgType`: Byte,`body`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_corekit_fn_method_olmsession_encrypt(`ptr`: Long,`plaintext`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_corekit_fn_method_olmsession_pickle(`ptr`: Long,`key`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_corekit_fn_method_olmsession_session_id(`ptr`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_corekit_fn_func_build_ack(`keys`: Long,`blobIds`: RustBuffer.ByValue,`nowUnixSecs`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
@@ -1147,10 +1211,52 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_corekit_checksum_method_ffitransport_encrypt() and 0xFFFF) != 48730) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_corekit_checksum_method_olmaccount_create_inbound_session() and 0xFFFF) != 25785) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_corekit_checksum_method_olmaccount_create_outbound_session() and 0xFFFF) != 27335) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_corekit_checksum_method_olmaccount_generate_one_time_keys() and 0xFFFF) != 35174) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_corekit_checksum_method_olmaccount_identity_key() and 0xFFFF) != 8667) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_corekit_checksum_method_olmaccount_mark_keys_as_published() and 0xFFFF) != 54872) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_corekit_checksum_method_olmaccount_one_time_keys() and 0xFFFF) != 27946) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_corekit_checksum_method_olmaccount_pickle() and 0xFFFF) != 18459) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_corekit_checksum_method_olmsession_decrypt() and 0xFFFF) != 41539) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_corekit_checksum_method_olmsession_encrypt() and 0xFFFF) != 32452) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_corekit_checksum_method_olmsession_pickle() and 0xFFFF) != 12142) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_corekit_checksum_method_olmsession_session_id() and 0xFFFF) != 7862) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_corekit_checksum_constructor_ffihandshake_initiator() and 0xFFFF) != 33132) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_corekit_checksum_constructor_ffimailboxkeys_derive() and 0xFFFF) != 30235) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_corekit_checksum_constructor_olmaccount_from_pickle() and 0xFFFF) != 12921) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_corekit_checksum_constructor_olmaccount_new() and 0xFFFF) != 40631) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_corekit_checksum_constructor_olmsession_from_pickle() and 0xFFFF) != 55286) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
 }
@@ -2510,6 +2616,805 @@ public object FfiConverterTypeFfiTransport: FfiConverter<FfiTransport, Long> {
 }
 
 
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
+/**
+ * A device's long-term Olm identity and its one-time keys.
+ */
+public interface OlmAccountInterface {
+    
+    /**
+     * Open the session a contact started, from their first (pre-key)
+     * message. Consumes the one-time key it used: pickle the account after.
+     */
+    fun `createInboundSession`(`theirIdentityKey`: kotlin.ByteArray, `preKeyMessage`: kotlin.ByteArray): OlmInbound
+    
+    /**
+     * Start a session with a contact, from their identity key and one of
+     * their one-time keys. Its first messages are pre-key messages.
+     */
+    fun `createOutboundSession`(`theirIdentityKey`: kotlin.ByteArray, `theirOneTimeKey`: kotlin.ByteArray): OlmSession
+    
+    /**
+     * Generate `count` one-time keys (at most [`MAX_ONE_TIME_KEYS`]).
+     */
+    fun `generateOneTimeKeys`(`count`: kotlin.UInt)
+    
+    /**
+     * Curve25519 identity key (32 bytes), to give to contacts.
+     */
+    fun `identityKey`(): kotlin.ByteArray
+    
+    /**
+     * Mark the current one-time keys as handed out.
+     */
+    fun `markKeysAsPublished`()
+    
+    /**
+     * One-time keys not yet marked published (32 bytes each).
+     */
+    fun `oneTimeKeys`(): List<kotlin.ByteArray>
+    
+    /**
+     * Encrypted state, to store. `key`: 32 bytes held by the app.
+     */
+    fun `pickle`(`key`: kotlin.ByteArray): kotlin.ByteArray
+    
+    companion object
+}
+
+/**
+ * A device's long-term Olm identity and its one-time keys.
+ */
+open class OlmAccount: Disposable, AutoCloseable, OlmAccountInterface
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+    /**
+     * A fresh account (new identity key).
+     */
+    constructor() :
+        this(UniffiWithHandle, 
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_corekit_fn_constructor_olmaccount_new(
+    
+        _status)
+}
+    )
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    /**
+     * Whether the current object has been destroyed and its reference is gone in the Rust side.
+     */
+    val uniffiIsDestroyed: Boolean get() = wasDestroyed.get()
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_corekit_fn_free_olmaccount(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_corekit_fn_clone_olmaccount(handle, status).also {
+                // Use a reachability fence to ensure this object isn't finalized while `handle` is
+                // "in-flight" to the Rust side of things.  Otherwise, it's possible that the GC could
+                // finalize this object and free the handle before Rust can clone it.
+                java.lang.ref.Reference.reachabilityFence(this)
+            }
+        }
+    }
+
+    
+    /**
+     * Open the session a contact started, from their first (pre-key)
+     * message. Consumes the one-time key it used: pickle the account after.
+     */
+    @Throws(FfiException::class)override fun `createInboundSession`(`theirIdentityKey`: kotlin.ByteArray, `preKeyMessage`: kotlin.ByteArray): OlmInbound {
+            return FfiConverterTypeOlmInbound.lift(
+    callWithHandle {
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_corekit_fn_method_olmaccount_create_inbound_session(
+        it,
+        
+        FfiConverterByteArray.lower(`theirIdentityKey`),
+        FfiConverterByteArray.lower(`preKeyMessage`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Start a session with a contact, from their identity key and one of
+     * their one-time keys. Its first messages are pre-key messages.
+     */
+    @Throws(FfiException::class)override fun `createOutboundSession`(`theirIdentityKey`: kotlin.ByteArray, `theirOneTimeKey`: kotlin.ByteArray): OlmSession {
+            return FfiConverterTypeOlmSession.lift(
+    callWithHandle {
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_corekit_fn_method_olmaccount_create_outbound_session(
+        it,
+        
+        FfiConverterByteArray.lower(`theirIdentityKey`),
+        FfiConverterByteArray.lower(`theirOneTimeKey`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Generate `count` one-time keys (at most [`MAX_ONE_TIME_KEYS`]).
+     */
+    @Throws(FfiException::class)override fun `generateOneTimeKeys`(`count`: kotlin.UInt)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_corekit_fn_method_olmaccount_generate_one_time_keys(
+        it,
+        
+        FfiConverterUInt.lower(`count`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Curve25519 identity key (32 bytes), to give to contacts.
+     */
+    @Throws(FfiException::class)override fun `identityKey`(): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    callWithHandle {
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_corekit_fn_method_olmaccount_identity_key(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Mark the current one-time keys as handed out.
+     */
+    @Throws(FfiException::class)override fun `markKeysAsPublished`()
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_corekit_fn_method_olmaccount_mark_keys_as_published(
+        it,
+        _status)
+}
+    }
+    
+    
+
+    
+    /**
+     * One-time keys not yet marked published (32 bytes each).
+     */
+    @Throws(FfiException::class)override fun `oneTimeKeys`(): List<kotlin.ByteArray> {
+            return FfiConverterSequenceByteArray.lift(
+    callWithHandle {
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_corekit_fn_method_olmaccount_one_time_keys(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Encrypted state, to store. `key`: 32 bytes held by the app.
+     */
+    @Throws(FfiException::class)override fun `pickle`(`key`: kotlin.ByteArray): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    callWithHandle {
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_corekit_fn_method_olmaccount_pickle(
+        it,
+        
+        FfiConverterByteArray.lower(`key`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+
+    
+
+
+    
+    companion object {
+        
+    /**
+     * Restore an account from [`OlmAccount::pickle`] with the same key.
+     */
+    @Throws(FfiException::class) fun `fromPickle`(`pickle`: kotlin.ByteArray, `key`: kotlin.ByteArray): OlmAccount {
+            return FfiConverterTypeOlmAccount.lift(
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_corekit_fn_constructor_olmaccount_from_pickle(
+    
+        
+        FfiConverterByteArray.lower(`pickle`),
+        FfiConverterByteArray.lower(`key`),_status)
+}
+    )
+    }
+    
+
+        
+    }
+    
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeOlmAccount: FfiConverter<OlmAccount, Long> {
+    override fun lower(value: OlmAccount): Long {
+        return value.uniffiCloneHandle()
+    }
+
+    override fun lift(value: Long): OlmAccount {
+        return OlmAccount(UniffiWithHandle, value)
+    }
+
+    override fun read(buf: ByteBuffer): OlmAccount {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: OlmAccount) = 8UL
+
+    override fun write(value: OlmAccount, buf: ByteBuffer) {
+        buf.putLong(lower(value))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
+/**
+ * One double-ratchet session with one contact.
+ */
+public interface OlmSessionInterface {
+    
+    /**
+     * Decrypt a message from the contact (out of order is fine; a replay
+     * or a forgery is refused).
+     */
+    fun `decrypt`(`msgType`: kotlin.UByte, `body`: kotlin.ByteArray): kotlin.ByteArray
+    
+    /**
+     * Encrypt a message for the contact.
+     */
+    fun `encrypt`(`plaintext`: kotlin.ByteArray): OlmEncrypted
+    
+    /**
+     * Encrypted state, to store after every encrypt/decrypt.
+     */
+    fun `pickle`(`key`: kotlin.ByteArray): kotlin.ByteArray
+    
+    /**
+     * Stable session identifier (same on both sides).
+     */
+    fun `sessionId`(): kotlin.String
+    
+    companion object
+}
+
+/**
+ * One double-ratchet session with one contact.
+ */
+open class OlmSession: Disposable, AutoCloseable, OlmSessionInterface
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    /**
+     * Whether the current object has been destroyed and its reference is gone in the Rust side.
+     */
+    val uniffiIsDestroyed: Boolean get() = wasDestroyed.get()
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_corekit_fn_free_olmsession(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_corekit_fn_clone_olmsession(handle, status).also {
+                // Use a reachability fence to ensure this object isn't finalized while `handle` is
+                // "in-flight" to the Rust side of things.  Otherwise, it's possible that the GC could
+                // finalize this object and free the handle before Rust can clone it.
+                java.lang.ref.Reference.reachabilityFence(this)
+            }
+        }
+    }
+
+    
+    /**
+     * Decrypt a message from the contact (out of order is fine; a replay
+     * or a forgery is refused).
+     */
+    @Throws(FfiException::class)override fun `decrypt`(`msgType`: kotlin.UByte, `body`: kotlin.ByteArray): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    callWithHandle {
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_corekit_fn_method_olmsession_decrypt(
+        it,
+        
+        FfiConverterUByte.lower(`msgType`),
+        FfiConverterByteArray.lower(`body`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Encrypt a message for the contact.
+     */
+    @Throws(FfiException::class)override fun `encrypt`(`plaintext`: kotlin.ByteArray): OlmEncrypted {
+            return FfiConverterTypeOlmEncrypted.lift(
+    callWithHandle {
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_corekit_fn_method_olmsession_encrypt(
+        it,
+        
+        FfiConverterByteArray.lower(`plaintext`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Encrypted state, to store after every encrypt/decrypt.
+     */
+    @Throws(FfiException::class)override fun `pickle`(`key`: kotlin.ByteArray): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    callWithHandle {
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_corekit_fn_method_olmsession_pickle(
+        it,
+        
+        FfiConverterByteArray.lower(`key`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Stable session identifier (same on both sides).
+     */
+    @Throws(FfiException::class)override fun `sessionId`(): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_corekit_fn_method_olmsession_session_id(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+
+    
+
+
+    
+    companion object {
+        
+    /**
+     * Restore a session from [`OlmSession::pickle`] with the same key.
+     */
+    @Throws(FfiException::class) fun `fromPickle`(`pickle`: kotlin.ByteArray, `key`: kotlin.ByteArray): OlmSession {
+            return FfiConverterTypeOlmSession.lift(
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_corekit_fn_constructor_olmsession_from_pickle(
+    
+        
+        FfiConverterByteArray.lower(`pickle`),
+        FfiConverterByteArray.lower(`key`),_status)
+}
+    )
+    }
+    
+
+        
+    }
+    
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeOlmSession: FfiConverter<OlmSession, Long> {
+    override fun lower(value: OlmSession): Long {
+        return value.uniffiCloneHandle()
+    }
+
+    override fun lift(value: Long): OlmSession {
+        return OlmSession(UniffiWithHandle, value)
+    }
+
+    override fun read(buf: ByteBuffer): OlmSession {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: OlmSession) = 8UL
+
+    override fun write(value: OlmSession, buf: ByteBuffer) {
+        buf.putLong(lower(value))
+    }
+}
+
+
 
 /**
  * A blob returned by a mailbox.
@@ -3018,6 +3923,110 @@ public object FfiConverterTypeFfiSurb: FfiConverterRustBuffer<FfiSurb> {
     override fun write(value: FfiSurb, buf: ByteBuffer) {
             FfiConverterByteArray.write(value.`surb`, buf)
             FfiConverterByteArray.write(value.`recovery`, buf)
+    }
+}
+
+
+
+/**
+ * An encrypted Olm message: `msg_type` 0 is a pre-key message (first
+ * messages of a session, until the other side answers), 1 a normal one.
+ */
+data class OlmEncrypted (
+    /**
+     * 0 = pre-key, 1 = normal.
+     */
+    var `msgType`: kotlin.UByte
+    , 
+    /**
+     * Message bytes.
+     */
+    var `body`: kotlin.ByteArray
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeOlmEncrypted: FfiConverterRustBuffer<OlmEncrypted> {
+    override fun read(buf: ByteBuffer): OlmEncrypted {
+        return OlmEncrypted(
+            FfiConverterUByte.read(buf),
+            FfiConverterByteArray.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: OlmEncrypted) = (
+            FfiConverterUByte.allocationSize(value.`msgType`) +
+            FfiConverterByteArray.allocationSize(value.`body`)
+    )
+
+    override fun write(value: OlmEncrypted, buf: ByteBuffer) {
+            FfiConverterUByte.write(value.`msgType`, buf)
+            FfiConverterByteArray.write(value.`body`, buf)
+    }
+}
+
+
+
+/**
+ * Result of opening a session from a received pre-key message.
+ */
+data class OlmInbound (
+    /**
+     * The new session (pickle it, and the account: a one-time key was used).
+     */
+    var `session`: OlmSession
+    , 
+    /**
+     * Plaintext of the pre-key message.
+     */
+    var `plaintext`: kotlin.ByteArray
+    
+): Disposable{
+    
+
+    
+
+    
+    @Suppress("UNNECESSARY_SAFE_CALL") // codegen is much simpler if we unconditionally emit safe calls here
+    override fun destroy() {
+        
+    Disposable.destroy(
+        this.`session`,
+        this.`plaintext`
+    )
+    }
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeOlmInbound: FfiConverterRustBuffer<OlmInbound> {
+    override fun read(buf: ByteBuffer): OlmInbound {
+        return OlmInbound(
+            FfiConverterTypeOlmSession.read(buf),
+            FfiConverterByteArray.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: OlmInbound) = (
+            FfiConverterTypeOlmSession.allocationSize(value.`session`) +
+            FfiConverterByteArray.allocationSize(value.`plaintext`)
+    )
+
+    override fun write(value: OlmInbound, buf: ByteBuffer) {
+            FfiConverterTypeOlmSession.write(value.`session`, buf)
+            FfiConverterByteArray.write(value.`plaintext`, buf)
     }
 }
 
