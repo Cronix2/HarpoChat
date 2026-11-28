@@ -3,8 +3,8 @@
 #
 # Met à jour le noyau réseau `harpochat-core` embarqué dans l'app.
 #
-#   scripts/update-core.sh            # pré-release `latest` (développement)
-#   scripts/update-core.sh v0.3.0     # version numérotée (à préférer pour une release)
+#   scripts/update-core.sh            # version numérotée la plus récente
+#   scripts/update-core.sh v0.2.0     # version précise (à préférer pour une release)
 #
 # Télécharge `harpochat-core-android.zip` depuis les releases de Cronix2/HarpoChat_Serveur,
 # vérifie son SHA-256 contre `SHA256SUMS`, puis remplace :
@@ -15,8 +15,8 @@
 # Prérequis : gh (authentifié), unzip, sha256sum.
 set -euo pipefail
 
-TAG="${1:-latest}"
 REPO="Cronix2/HarpoChat_Serveur"
+TAG="${1:-$(gh release view -R "$REPO" --json tagName -q .tagName)}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT

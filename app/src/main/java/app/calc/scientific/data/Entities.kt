@@ -89,12 +89,18 @@ class InRequestEntity(
     val inviteId: String,
     val ePublic: ByteArray,
     val kB: ByteArray,
+    /** Clés Olm de B (identité et usage unique), pour ouvrir la session si j'accepte. */
+    val identityKey: ByteArray,
+    val oneTimeKey: ByteArray,
     val name: String,
     val sas: String,
     val receivedAt: Long
 )
 
-/** Contact accepté : une boîte et une clé par sens. */
+/**
+ * Contact accepté : une boîte et une clé d'enveloppe par sens, et la session Olm.
+ * [peerIdentity] et [olmSession] sont nuls pour un contact appairé avant Olm (ancien chiffrement).
+ */
 @Entity(tableName = "peers")
 class PeerEntity(
     @PrimaryKey val threadId: String,
@@ -102,7 +108,28 @@ class PeerEntity(
     val boxIn: ByteArray,
     val keyOut: ByteArray,
     val keyIn: ByteArray,
-    val createdAt: Long
+    val createdAt: Long,
+    /** Clé d'identité Olm du contact (Curve25519). */
+    val peerIdentity: ByteArray? = null,
+    /** État de la session Olm, sérialisé et chiffré par le noyau (clé dérivée de celle de la base). */
+    val olmSession: ByteArray? = null
+)
+
+/** Compte Olm de l'appareil (une seule ligne), sérialisé et chiffré par le noyau. */
+@Entity(tableName = "olm_account")
+class OlmAccountEntity(
+    @PrimaryKey val id: Int = 0,
+    val pickle: ByteArray
+)
+
+/**
+ * Empreinte (SHA-256) d'un blob déjà traité. Olm refuse un message rejoué : sans ce registre, un
+ * blob traité mais dont l'acquittement s'est perdu reviendrait sans fin. Purgé après 8 jours.
+ */
+@Entity(tableName = "seen_blobs")
+class SeenBlobEntity(
+    @PrimaryKey val hash: String,
+    val at: Long
 )
 
 /** Blob chiffré à déposer dans une boîte. Conservé jusqu'à son départ, même après un verrouillage. */

@@ -100,11 +100,22 @@ interface PairingDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertPeer(p: PeerEntity)
     @Query("SELECT * FROM peers") fun peersFlow(): Flow<List<PeerEntity>>
     @Query("SELECT * FROM peers WHERE threadId = :threadId") suspend fun peer(threadId: String): PeerEntity?
+    @Query("UPDATE peers SET olmSession = :pickle WHERE threadId = :threadId") suspend fun saveSession(threadId: String, pickle: ByteArray)
 
     /** Invitations et demandes expirées. Une demande reçue disparaît avec son invitation. */
     @Query("DELETE FROM invites WHERE expiresAt <= :now") suspend fun purgeInvites(now: Long)
     @Query("DELETE FROM requests_out WHERE expiresAt <= :now") suspend fun purgeOutRequests(now: Long)
     @Query("DELETE FROM requests_in WHERE inviteId NOT IN (SELECT id FROM invites)") suspend fun purgeOrphanInRequests()
+}
+
+@Dao
+interface OlmDao {
+    @Query("SELECT pickle FROM olm_account WHERE id = 0") suspend fun account(): ByteArray?
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun saveAccount(a: OlmAccountEntity)
+
+    @Query("SELECT EXISTS(SELECT 1 FROM seen_blobs WHERE hash = :hash)") suspend fun seen(hash: String): Boolean
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun markSeen(s: SeenBlobEntity)
+    @Query("DELETE FROM seen_blobs WHERE at < :before") suspend fun purgeSeen(before: Long)
 }
 
 @Dao

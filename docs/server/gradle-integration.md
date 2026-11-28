@@ -1,6 +1,6 @@
 # Intégrer `harpochat-core` dans l'app Android (phase P2)
 
-> **Pour :** l'équipe qui développe l'app Android HarpoChat.
+> **Pour :** l'équipe Android.
 > **De :** l'équipe serveur, 2026-11-27. À lire avec [`core-integration.md`](core-integration.md)
 > (sémantique, tailles, protocole de connexion).
 
@@ -8,41 +8,49 @@
 
 `harpochat-core-android.zip` est publié sur la page
 [Releases](https://github.com/Cronix2/HarpoChat_Serveur/releases), avec les binaires du serveur :
-dans la pré-release **`latest`**, reconstruite à chaque modification de `main`, et dans chaque
-version numérotée **`vX.Y.Z`**. Prenez une version numérotée pour une build de l'app, `latest` pour
-suivre le développement. Sur une PR, le workflow **Android core** fournit aussi l'archive en
+dans chaque version numérotée **`vX.Y.Z`**, publiée automatiquement à chaque fusion dans `main`
+(la pré-release `latest` n'existe plus). Sur une PR, le workflow **Android core** fournit aussi l'archive en
 artefact. Contenu de l'archive :
 
 ```text
-jniLibs/arm64-v8a/libharpochat_core_ffi.so
-jniLibs/armeabi-v7a/libharpochat_core_ffi.so
-jniLibs/x86_64/libharpochat_core_ffi.so
-kotlin/app/harpochat/core/harpochat_core_ffi.kt     bindings générés (uniffi 0.33), package app.harpochat.core
+jniLibs/arm64-v8a/libcorekit.so
+jniLibs/armeabi-v7a/libcorekit.so
+jniLibs/x86_64/libcorekit.so
+kotlin/org/corekit/corekit.kt                        bindings générés (uniffi 0.33), package org.corekit
 test-vectors/v1.json                                 vecteurs à rejouer dans vos tests
 ```
 
-Les `.so` sont compilés avec `minSdk` 26 (`--platform 26`), comme l'app.
+Les `.so` sont compilés pour l'API 28 (`--platform 28`) : les bindings en mode Android utilisent
+`reachabilityFence`, qui impose Android 9 minimum (`minSdk = 28`).
 
 ## 2. Gradle
 
-1. Copiez `jniLibs/` dans `app/src/main/jniLibs/`, et `kotlin/app/harpochat/core/` dans
-   `app/src/main/java/app/harpochat/core/`. Ces fichiers sont générés : ne les modifiez pas, remplacez-les à
+1. Copiez `jniLibs/` dans `app/src/main/jniLibs/`, et `kotlin/org/corekit/` dans
+   `app/src/main/java/org/corekit/`. Ces fichiers sont générés : ne les modifiez pas, remplacez-les à
    chaque nouvelle version du noyau.
-2. Ajoutez JNA, dont dépendent les bindings uniffi :
+2. Ajoutez JNA, dont dépendent les bindings uniffi, et `androidx.annotation` : les bindings sont
+   générés en mode Android (`android = true`), avec des gardes `@RequiresApi` sur l'API 34.
 
 ```kotlin
 // app/build.gradle.kts
 dependencies {
     implementation("net.java.dev.jna:jna:5.17.0@aar")
+    implementation("androidx.annotation:annotation:1.9.1")
 }
 ```
+
+**Discrétion.** La bibliothèque native s'appelle `libcorekit.so` et le package Kotlin `org.corekit` : ni leurs noms, ni les symboles
+exportés (`uniffi_corekit_…`), ni les chemins de compilation ne nomment l'app. Il reste une dizaine
+d'occurrences de « harpochat » : ce sont les étiquettes de séparation de domaine du protocole
+(`harpochat/v1/…`), fixées par la spec et nécessaires à l'interopérabilité. La CI échoue si la
+bibliothèque en contient davantage.
 
 3. R8 / ProGuard (activé dans l'app) : conservez JNA et les bindings, qui sont appelés par réflexion.
 
 ```proguard
 -keep class com.sun.jna.** { *; }
 -keep class * implements com.sun.jna.** { *; }
--keep class app.harpochat.core.** { *; }
+-keep class org.corekit.** { *; }
 -dontwarn java.awt.**
 ```
 
@@ -53,7 +61,7 @@ Le noyau ne fait **aucune** I/O : vous gardez OkHttp pour le WebSocket. Le test 
 et sert de référence exécutable.
 
 ```kotlin
-import app.harpochat.core.*
+import org.corekit.*
 
 // 1. TLS (accepter tout certificat) + WebSocket binaire vers wss://<nœud>/  — OkHttp.
 // 2. Noise XX, le téléphone est l'initiateur :
