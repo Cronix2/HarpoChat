@@ -12,28 +12,42 @@ import org.junit.Test
 
 class PairingTest {
 
-    /** Déroule l'appairage complet, comme le feraient A et B. */
-    private fun pair(): Triple<Pairing.PairKeys, Pairing.PairKeys, String> {
+    /** Clés Olm factices (32 o) : le compte Olm lui-même est testé sur appareil (OlmOnDeviceTest). */
+    private val idA = Crypto.random(32)
+    private val idB = Crypto.random(32)
+    private val otkB = Crypto.random(32)
+    private val hello = Crypto.random(170)
+
+    /**
+     * Déroule l'appairage complet, comme le feraient A et B. [tamper] modifie l'acceptation en
+     * chemin, comme le ferait un intermédiaire qui connaît S (QR photographié) et a lu kB.
+     */
+    private fun pair(tamper: (Pairing.Accept) -> Pairing.Accept = { it }): Triple<Pairing.PairKeys, Pairing.PairKeys, String> {
         // A crée et montre l'invitation.
         val invA = Pairing.newInvite(Pairing.QR_TTL_MS)
         // B l'importe et envoie sa demande.
         val invB = Pairing.decode(Pairing.encode(invA))!!
         val eB = Crypto.x25519KeyPair()
         val kB = Crypto.random(32)
-        val reqBlob = Pairing.sealRequest(invB.secret, Pairing.Request(eB.public, kB, "Bob"))
-        val sasB = Pairing.sas(invB.secret, eB.public, kB)
+        val mine = Pairing.Request(eB.public, kB, idB, otkB, "Bob")
+        val reqBlob = Pairing.sealRequest(invB.secret, mine)
+        val sasB = Pairing.sas(invB.secret, mine)
         // A ouvre la demande et voit le même code de contrôle.
         val req = Pairing.openRequest(invA.secret, reqBlob)!!
         assertEquals("Bob", req.name)
-        assertEquals(sasB, Pairing.sas(invA.secret, req.ePub, req.kB))
+        assertArrayEquals(idB, req.identityKey)
+        assertArrayEquals(otkB, req.oneTimeKey)
+        assertEquals(sasB, Pairing.sas(invA.secret, req))
         // A accepte et répond.
         val eA = Crypto.x25519KeyPair()
-        val keysA = Pairing.derive(invA.secret, eA.private, eA.public, req.ePub, inviter = true)
-        val accBlob = Pairing.sealAccept(invA.secret, req.kB, Pairing.Accept(eA.public, "Alice"))
+        val keysA = Pairing.derive(invA.secret, eA.private, eA.public, req.ePub, idA, req.identityKey, inviter = true)
+        val sent = tamper(Pairing.Accept(eA.public, idA, hello, "Alice"))
+        val accBlob = Pairing.sealAccept(invA.secret, req.kB, sent)
         // B ouvre la réponse.
         val acc = Pairing.openAccept(invB.secret, kB, accBlob)!!
-        assertEquals("Alice", acc.name)
-        val keysB = Pairing.derive(invB.secret, eB.private, eB.public, acc.ePub, inviter = false)
+        assertEquals(sent.name, acc.name)
+        assertArrayEquals(sent.hello, acc.hello)
+        val keysB = Pairing.derive(invB.secret, eB.private, eB.public, acc.ePub, idB, acc.identityKey, inviter = false)
         return Triple(keysA, keysB, sasB)
     }
 
@@ -48,38 +62,59 @@ class PairingTest {
         assertFalse(a.keyOut.contentEquals(a.keyIn))
     }
 
-    @Test fun `un message chiffré par A se lit chez B, pas l'inverse avec la même clé`() {
-        val (a, b, _) = pair()
-        val ca = PairCipher(a.keyOut, a.keyIn)
-        val cb = PairCipher(b.keyOut, b.keyIn)
-        val id = AppMessage.newId()
-        val blob = ca.seal(AppMessage.Text(id, 1_700_000_000_000, 3600, "Salut, ça va ?"))
-        val got = cb.open(blob) as AppMessage.Text
-        assertEquals("Salut, ça va ?", got.body)
-        assertArrayEquals(id, got.id)
-        assertEquals(3600L, got.ttlSeconds)
-        assertNull(ca.open(blob)) // A ne peut pas relire son propre sens avec sa clé entrante
+    @Test fun `une clé d'identité substituée dans l'acceptation donne d'autres boîtes`() {
+        val (a, b, _) = pair { Pairing.Accept(it.ePub, Crypto.random(32), Crypto.random(170), it.name) }
+        assertFalse(a.boxOut.contentEquals(b.boxIn))
+        assertFalse(a.keyOut.contentEquals(b.keyIn))
+        assertNotEquals(a.threadId, b.threadId)
     }
 
-    @Test fun `un blob modifié est rejeté`() {
+    @Test fun `une enveloppe scellée par A s'ouvre chez B, pas avec la clé de l'autre sens`() {
         val (a, b, _) = pair()
-        val blob = PairCipher(a.keyOut, a.keyIn).seal(AppMessage.Text(AppMessage.newId(), 0, 0, "x"))
-        blob[blob.size / 2] = (blob[blob.size / 2].toInt() xor 1).toByte()
+        val body = Crypto.random(300)
+        val blob = Envelope.seal(a.keyOut, 1, body)
+        val (type, got) = Envelope.open(b.keyIn, blob)!!
+        assertEquals(1, type)
+        assertArrayEquals(body, got)
+        assertNull(Envelope.open(a.keyIn, blob))
+        // Une enveloppe n'est pas un message de l'ancien chiffrement, et inversement.
         assertNull(PairCipher(b.keyOut, b.keyIn).open(blob))
+        val legacy = PairCipher(a.keyOut, a.keyIn).seal(AppMessage.Text(AppMessage.newId(), 0, 0, "x"))
+        assertNull(Envelope.open(b.keyIn, legacy))
+        assertEquals("x", (PairCipher(b.keyOut, b.keyIn).open(legacy) as AppMessage.Text).body)
+    }
+
+    @Test fun `une enveloppe modifiée est rejetée`() {
+        val (a, b, _) = pair()
+        val blob = Envelope.seal(a.keyOut, 0, Crypto.random(200))
+        blob[blob.size / 2] = (blob[blob.size / 2].toInt() xor 1).toByte()
+        assertNull(Envelope.open(b.keyIn, blob))
+    }
+
+    @Test fun `le plus long texte tient dans un blob une fois chiffré par Olm`() {
+        val text = AppMessage.encode(AppMessage.Text(AppMessage.newId(), 1, 0, "a".repeat(AppMessage.MAX_TEXT_BYTES)))
+        assertEquals(Envelope.MAX_OLM_PLAIN, text.size)
+        // Pire cas d'Olm : texte + surcoût maximal.
+        val blob = Envelope.seal(Crypto.random(32), 0, ByteArray(text.size + Envelope.OLM_OVERHEAD))
+        assertEquals(1400, blob.size)
+        assertTrue(AppMessage.MAX_TEXT_BYTES >= 1100)
     }
 
     @Test fun `un usurpateur qui a photographié le QR n'obtient pas le même code de contrôle`() {
         val inv = Pairing.newInvite(Pairing.QR_TTL_MS)
-        val bob = Pairing.sas(inv.secret, Crypto.x25519KeyPair().public, Crypto.random(32))
-        val eve = Pairing.sas(inv.secret, Crypto.x25519KeyPair().public, Crypto.random(32))
-        assertNotEquals(bob, eve)
-        assertTrue(Regex("""\d{3} \d{3}""").matches(bob))
+        val bob = Pairing.Request(Crypto.x25519KeyPair().public, Crypto.random(32), idB, otkB, "Bob")
+        val eve = Pairing.Request(Crypto.x25519KeyPair().public, Crypto.random(32), Crypto.random(32), Crypto.random(32), "Bob")
+        assertNotEquals(Pairing.sas(inv.secret, bob), Pairing.sas(inv.secret, eve))
+        assertTrue(Regex("""\d{3} \d{3}""").matches(Pairing.sas(inv.secret, bob)))
+        // Même en gardant la clé éphémère et l'aléa de B, changer ses clés Olm change le code.
+        val swapped = Pairing.Request(bob.ePub, bob.kB, Crypto.random(32), bob.oneTimeKey, "Bob")
+        assertNotEquals(Pairing.sas(inv.secret, bob), Pairing.sas(inv.secret, swapped))
     }
 
     @Test fun `une demande ne s'ouvre pas avec une autre invitation`() {
         val inv = Pairing.newInvite(Pairing.QR_TTL_MS)
         val other = Pairing.newInvite(Pairing.QR_TTL_MS)
-        val blob = Pairing.sealRequest(inv.secret, Pairing.Request(Crypto.x25519KeyPair().public, Crypto.random(32), "Bob"))
+        val blob = Pairing.sealRequest(inv.secret, Pairing.Request(Crypto.x25519KeyPair().public, Crypto.random(32), idB, otkB, "Bob"))
         assertNull(Pairing.openRequest(other.secret, blob))
         assertNotNull(Pairing.openRequest(inv.secret, blob))
     }
@@ -99,7 +134,7 @@ class PairingTest {
     @Test fun `un nom trop long est tronqué sans couper un caractère`() {
         val inv = Pairing.newInvite(Pairing.QR_TTL_MS)
         val long = "é".repeat(100)
-        val r = Pairing.openRequest(inv.secret, Pairing.sealRequest(inv.secret, Pairing.Request(ByteArray(32) { 9 }, ByteArray(32), long)))!!
+        val r = Pairing.openRequest(inv.secret, Pairing.sealRequest(inv.secret, Pairing.Request(ByteArray(32) { 9 }, ByteArray(32), idB, otkB, long)))!!
         assertEquals("é".repeat(Pairing.MAX_NAME_BYTES / 2), r.name)
     }
 

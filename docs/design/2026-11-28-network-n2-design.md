@@ -32,7 +32,7 @@ Le protocole suit la spec §9 : B ne reçoit rien tant que A n'a pas accepté.
 
 - **Format** : texte ou accusé de réception, dans un format binaire compact.
 - **Bourrage** : chaque blob a l'une de quatre tailles fixes (256, 512, 1 024 ou 1 400 o). Le nœud qui stocke le blob ne voit jamais la longueur réelle du message.
-- **Chiffrement** : AES-256-GCM, avec une clé par sens issue de l'appairage, derrière l'interface `PairCipher`.
+- **Chiffrement** : double cliquet Olm, sous enveloppe AES-256-GCM. Voir la note `2026-11-28-e2e-olm-design.md`. Les contacts appairés avant Olm gardent `PairCipher` (AES-256-GCM seul).
 - **Statuts** :
   - « envoyé » : le message a quitté le téléphone ;
   - « remis » : l'accusé de réception du contact est arrivé.
@@ -55,8 +55,8 @@ Le protocole suit la spec §9 : B ne reçoit rien tant que A n'a pas accepté.
 
 ## Limites assumées, et suite
 
-- **Pas encore de confidentialité persistante.** Une clé de contact compromise permettrait de lire les messages passés que quelqu'un aurait enregistrés. Il faut donc remplacer `PairCipher` par le double cliquet Olm (vodozemac) : c'est la demande ci-dessous.
-- **Réception seulement quand l'app est ouverte.** Le courrier attend jusqu'à 7 jours dans le mesh. La réception en arrière-plan relève de l'étape N3 (service de premier plan déguisé).
+- **Confidentialité persistante** : faite avec Olm (noyau v0.2.0), voir la note `2026-11-28-e2e-olm-design.md`.
+- **Réception app verrouillée** : faite à l'étape N3 (service de premier plan déguisé, boîte de dépôt scellée).
 - **Accusé « lu »** : pas encore envoyé, pour ne rien révéler sans un réglage explicite.
 
 ## Vérification

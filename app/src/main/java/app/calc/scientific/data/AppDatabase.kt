@@ -12,9 +12,10 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 @Database(
     entities = [
         ThreadEntity::class, MessageEntity::class, KvEntity::class,
-        InviteEntity::class, OutRequestEntity::class, InRequestEntity::class, PeerEntity::class, OutboxEntity::class
+        InviteEntity::class, OutRequestEntity::class, InRequestEntity::class, PeerEntity::class, OutboxEntity::class,
+        OlmAccountEntity::class, SeenBlobEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -23,6 +24,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun kvDao(): KvDao
     abstract fun pairingDao(): PairingDao
     abstract fun outboxDao(): OutboxDao
+    abstract fun olmDao(): OlmDao
 
     companion object {
         /** Nom de fichier neutre. */
@@ -38,6 +40,23 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("CREATE TABLE IF NOT EXISTS `requests_in` (`id` TEXT NOT NULL, `inviteId` TEXT NOT NULL, `ePublic` BLOB NOT NULL, `kB` BLOB NOT NULL, `name` TEXT NOT NULL, `sas` TEXT NOT NULL, `receivedAt` INTEGER NOT NULL, PRIMARY KEY(`id`))")
                 db.execSQL("CREATE TABLE IF NOT EXISTS `peers` (`threadId` TEXT NOT NULL, `boxOut` BLOB NOT NULL, `boxIn` BLOB NOT NULL, `keyOut` BLOB NOT NULL, `keyIn` BLOB NOT NULL, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`threadId`))")
                 db.execSQL("CREATE TABLE IF NOT EXISTS `outbox` (`id` TEXT NOT NULL, `box` BLOB NOT NULL, `blob` BLOB NOT NULL, `messageId` TEXT, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+            }
+        }
+
+        /**
+         * v4 : chiffrement Olm. Les contacts existants gardent l'ancien chiffrement (colonnes Olm
+         * nulles). Les demandes en attente, au format précédent, ne peuvent plus aboutir : elles
+         * sont retirées, et l'invitation est à refaire.
+         */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `peers` ADD COLUMN `peerIdentity` BLOB")
+                db.execSQL("ALTER TABLE `peers` ADD COLUMN `olmSession` BLOB")
+                db.execSQL("DROP TABLE IF EXISTS `requests_in`")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `requests_in` (`id` TEXT NOT NULL, `inviteId` TEXT NOT NULL, `ePublic` BLOB NOT NULL, `kB` BLOB NOT NULL, `identityKey` BLOB NOT NULL, `oneTimeKey` BLOB NOT NULL, `name` TEXT NOT NULL, `sas` TEXT NOT NULL, `receivedAt` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+                db.execSQL("DELETE FROM `requests_out`")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `olm_account` (`id` INTEGER NOT NULL, `pickle` BLOB NOT NULL, PRIMARY KEY(`id`))")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `seen_blobs` (`hash` TEXT NOT NULL, `at` INTEGER NOT NULL, PRIMARY KEY(`hash`))")
             }
         }
 
@@ -58,7 +77,7 @@ abstract class AppDatabase : RoomDatabase() {
                         db.query("PRAGMA secure_delete = ON").use { it.moveToFirst() }
                     }
                 })
-                .addMigrations(MIGRATION_2_3)
+                .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
                 .fallbackToDestructiveMigration(dropAllTables = true)
                 .build()
         }

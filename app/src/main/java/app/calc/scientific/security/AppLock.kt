@@ -6,6 +6,7 @@ import app.calc.scientific.bg.BackgroundPrefs
 import app.calc.scientific.bg.ResultService
 import app.calc.scientific.data.AppDatabase
 import app.calc.scientific.data.ChatRepository
+import app.calc.scientific.e2e.Crypto
 import app.calc.scientific.messaging.PostOffice
 import app.calc.scientific.net.MeshClient
 import kotlinx.coroutines.CoroutineScope
@@ -32,8 +33,11 @@ class Session internal constructor(
     /** Lien au mesh : ouvert seulement pendant la session, coupé au verrouillage. */
     val mesh = MeshClient(scope)
 
-    /** Courrier : contacts, demandes, messages. Branché sur le mesh avant son démarrage. */
-    val post = PostOffice(db, scope, mesh, repo, dropBox).also { it.start() }
+    /**
+     * Courrier : contacts, demandes, messages. Branché sur le mesh avant son démarrage.
+     * Les états Olm sont sérialisés avec une clé dérivée de celle de la base, effacée au verrouillage.
+     */
+    val post = PostOffice(db, scope, mesh, repo, dropBox, Crypto.hkdf(dbKey, OLM_SALT, "pickle")).also { it.start() }
 
     init {
         mesh.start()
@@ -42,8 +46,13 @@ class Session internal constructor(
     internal fun close() {
         mesh.stop()
         scope.cancel()
+        post.close()
         db.close()
         dbKey.fill(0) // la clé ne survit pas au verrouillage
+    }
+
+    private companion object {
+        val OLM_SALT = "calc-olm-v1".toByteArray()
     }
 }
 

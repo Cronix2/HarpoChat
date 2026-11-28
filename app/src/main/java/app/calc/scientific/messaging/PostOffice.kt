@@ -11,9 +11,11 @@ import app.calc.scientific.data.OutRequestEntity
 import app.calc.scientific.data.OutboxEntity
 import app.calc.scientific.data.PeerEntity
 import app.calc.scientific.data.SENDER_ME
+import app.calc.scientific.data.SeenBlobEntity
 import app.calc.scientific.data.ThreadEntity
 import app.calc.scientific.e2e.AppMessage
 import app.calc.scientific.e2e.Crypto
+import app.calc.scientific.e2e.Envelope
 import app.calc.scientific.e2e.PairCipher
 import app.calc.scientific.e2e.Pairing
 import app.calc.scientific.e2e.hex
@@ -21,6 +23,7 @@ import app.calc.scientific.net.MeshClient
 import app.calc.scientific.net.Watch
 import app.calc.scientific.security.DropBox
 import app.calc.scientific.ui.MessageStatus
+import androidx.room.withTransaction
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -29,6 +32,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import org.corekit.FfiException
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -37,6 +41,8 @@ import java.util.concurrent.ConcurrentHashMap
  * - Surveille les boîtes utiles : demandes reçues sur mes invitations, réponses à mes demandes,
  *   et la boîte entrante de chaque contact.
  * - Traite ce qui arrive : demande d'ajout, acceptation, message, accusé de réception.
+ * - Chiffre de bout en bout avec Olm ([Ratchets]) : chaque message part dans une session à double
+ *   cliquet, mise sous [Envelope]. Les contacts appairés avant Olm gardent [PairCipher].
  * - Vide la file d'envoi ([OutboxEntity]) au rythme du réseau. Elle survit au verrouillage :
  *   un message écrit hors ligne part à la prochaine ouverture.
  */
@@ -45,12 +51,15 @@ class PostOffice(
     private val scope: CoroutineScope,
     private val mesh: MeshClient,
     private val repo: ChatRepository,
-    private val dropBox: DropBox
+    private val dropBox: DropBox,
+    pickleKey: ByteArray
 ) {
     private val pairing = db.pairingDao()
     private val outbox = db.outboxDao()
     private val messages = db.messageDao()
     private val threads = db.threadDao()
+    private val olm = db.olmDao()
+    private val ratchets = Ratchets(db, pickleKey)
 
     val incomingRequests: Flow<List<InRequestEntity>> = pairing.inRequestsFlow()
     val outgoingRequests: Flow<List<OutRequestEntity>> = pairing.outRequestsFlow()
@@ -103,6 +112,7 @@ class PostOffice(
                 pairing.purgeInvites(now)
                 pairing.purgeOutRequests(now)
                 pairing.purgeOrphanInRequests()
+                olm.purgeSeen(now - SEEN_KEEP_MS)
                 delay(60_000)
             }
         }
@@ -133,16 +143,32 @@ class PostOffice(
     suspend fun accept(requestId: String): String? {
         val r = pairing.inRequest(requestId) ?: return null
         val inv = pairing.invite(r.inviteId)?.takeUnless { it.expiresAt <= System.currentTimeMillis() } ?: return null
+        val name = myName()
         val e = Crypto.x25519KeyPair()
-        val keys = Pairing.derive(inv.secret, e.private, e.public, r.ePublic, inviter = true)
-        val reply = Pairing.sealAccept(inv.secret, r.kB, Pairing.Accept(e.public, myName()))
-        e.private.fill(0)
-        queue(Pairing.responseBox(inv.secret, r.kB), reply, null)
-        createPeer(keys, r.name, verified = inv.inPerson)
-        // Invitation à usage unique : les autres demandes reçues pour elle disparaissent.
-        pairing.deleteInvite(inv.id)
-        pairing.deleteInRequestsFor(inv.id)
-        return keys.threadId
+        try {
+            return ratchets.use {
+                db.withTransaction {
+                    // J'ouvre la session Olm vers B avec ses clés, et son premier message part avec ma réponse.
+                    val s = account().createOutboundSession(r.identityKey, r.oneTimeKey)
+                    val hello = s.encrypt(HELLO)
+                    val myId = account().identityKey()
+                    val keys = Pairing.derive(inv.secret, e.private, e.public, r.ePublic, myId, r.identityKey, inviter = true)
+                    val reply = Pairing.sealAccept(inv.secret, r.kB, Pairing.Accept(e.public, myId, hello.body, name))
+                    queue(Pairing.responseBox(inv.secret, r.kB), reply, null)
+                    createPeer(keys, r.name, verified = inv.inPerson, peerIdentity = r.identityKey, session = pickle(s))
+                    adopt(keys.threadId, s)
+                    // Invitation à usage unique : les autres demandes reçues pour elle disparaissent.
+                    pairing.deleteInvite(inv.id)
+                    pairing.deleteInRequestsFor(inv.id)
+                    keys.threadId
+                }
+            }
+        } catch (t: FfiException) {
+            Log.d(TAG, "acceptation : ${t.message}")
+            return null
+        } finally {
+            e.private.fill(0)
+        }
     }
 
     suspend fun refuse(requestId: String) = pairing.deleteInRequest(requestId)
@@ -159,14 +185,27 @@ class PostOffice(
         val inv = Pairing.decode(text) ?: return ImportResult.Error("Ce n'est pas une invitation.")
         if (inv.isExpired()) return ImportResult.Error("Cette invitation a expiré. Demandez-en une nouvelle à votre contact.")
         if (pairing.invite(inv.id) != null) return ImportResult.Error("C'est votre propre invitation.")
+        val name = myName()
         val e = Crypto.x25519KeyPair()
         val kB = Crypto.random(32)
-        val sas = Pairing.sas(inv.secret, e.public, kB)
         val now = System.currentTimeMillis()
-        pairing.insertOutRequest(
-            OutRequestEntity(inv.id, inv.secret, e.private, e.public, kB, sas, inPerson, now, inv.expiresAt + MAILBOX_TTL_MS)
-        )
-        queue(Pairing.requestBox(inv.secret), Pairing.sealRequest(inv.secret, Pairing.Request(e.public, kB, myName())), null)
+        val sas = ratchets.use {
+            db.withTransaction {
+                // Une clé à usage unique par demande : A s'en sert pour ouvrir la session Olm.
+                val a = account()
+                a.generateOneTimeKeys(1u)
+                val otk = a.oneTimeKeys().first()
+                a.markKeysAsPublished()
+                saveAccount()
+                val req = Pairing.Request(e.public, kB, a.identityKey(), otk, name)
+                val sas = Pairing.sas(inv.secret, req)
+                pairing.insertOutRequest(
+                    OutRequestEntity(inv.id, inv.secret, e.private, e.public, kB, sas, inPerson, now, inv.expiresAt + MAILBOX_TTL_MS)
+                )
+                queue(Pairing.requestBox(inv.secret), Pairing.sealRequest(inv.secret, req), null)
+                sas
+            }
+        }
         return ImportResult.Sent(sas)
     }
 
@@ -183,15 +222,26 @@ class PostOffice(
         if (body.isEmpty()) return
         val peer = pairing.peer(threadId) ?: return repo.sendLocal(threadId, body)
         val ttl = threads.ephemeralSeconds(threadId) ?: 0L
-        val cipher = PairCipher(peer.keyOut, peer.keyIn)
         for (part in split(body, AppMessage.MAX_TEXT_BYTES)) {
             val id = AppMessage.newId()
             val now = System.currentTimeMillis()
-            messages.insert(
-                MessageEntity(id.hex(), threadId, SENDER_ME, part, now, MessageStatus.SENDING.code, if (ttl > 0) now + ttl * 1000 else null)
-            )
-            queue(peer.boxOut, cipher.seal(AppMessage.Text(id, now, ttl, part)), id.hex())
+            ratchets.use {
+                db.withTransaction {
+                    messages.insert(
+                        MessageEntity(id.hex(), threadId, SENDER_ME, part, now, MessageStatus.SENDING.code, if (ttl > 0) now + ttl * 1000 else null)
+                    )
+                    queue(peer.boxOut, seal(peer, AppMessage.Text(id, now, ttl, part)), id.hex())
+                }
+            }
         }
+    }
+
+    /** Chiffre [m] pour [peer] : session Olm sous enveloppe, ou ancien chiffrement. À appeler dans [Ratchets.use]. */
+    private suspend fun Ratchets.seal(peer: PeerEntity, m: AppMessage): ByteArray {
+        val s = session(peer.threadId) ?: return PairCipher(peer.keyOut, peer.keyIn).seal(m)
+        val enc = s.encrypt(AppMessage.encode(m))
+        saveSession(peer.threadId)
+        return Envelope.seal(peer.keyOut, enc.msgType.toInt(), enc.body)
     }
 
     // ---------------------------------------------------------------- réception
@@ -210,36 +260,102 @@ class PostOffice(
         val r = Pairing.openRequest(inv.secret, blob) ?: return
         pairing.insertInRequest(
             InRequestEntity(
-                Pairing.requestId(inv.secret, r), inv.id, r.ePub, r.kB,
-                r.name.ifBlank { "Contact" }, Pairing.sas(inv.secret, r.ePub, r.kB), System.currentTimeMillis()
+                Pairing.requestId(inv.secret, r), inv.id, r.ePub, r.kB, r.identityKey, r.oneTimeKey,
+                r.name.ifBlank { "Contact" }, Pairing.sas(inv.secret, r), System.currentTimeMillis()
             )
         )
     }
 
     private suspend fun onAccept(req: OutRequestEntity, blob: ByteArray) {
         val a = Pairing.openAccept(req.secret, req.kB, blob) ?: return
-        val keys = Pairing.derive(req.secret, req.ePrivate, req.ePublic, a.ePub, inviter = false)
-        createPeer(keys, a.name.ifBlank { "Contact" }, verified = req.inPerson)
-        pairing.deleteOutRequest(req.id)
-        _accepted.tryEmit(keys.threadId)
+        val threadId = try {
+            ratchets.use {
+                db.withTransaction {
+                    // Le premier message de A crée ma session Olm ; ma clé à usage unique est consommée.
+                    val acc = account()
+                    val inbound = acc.createInboundSession(a.identityKey, a.hello)
+                    if (!inbound.plaintext.contentEquals(HELLO)) {
+                        inbound.session.close()
+                        error("premier message inattendu")
+                    }
+                    saveAccount()
+                    val keys = Pairing.derive(req.secret, req.ePrivate, req.ePublic, a.ePub, acc.identityKey(), a.identityKey, inviter = false)
+                    createPeer(keys, a.name.ifBlank { "Contact" }, verified = req.inPerson, peerIdentity = a.identityKey, session = pickle(inbound.session))
+                    adopt(keys.threadId, inbound.session)
+                    pairing.deleteOutRequest(req.id)
+                    keys.threadId
+                }
+            }
+        } catch (t: FfiException) {
+            // Réponse falsifiée ou illisible : rien à réessayer, elle est acquittée et oubliée.
+            Log.d(TAG, "réponse rejetée : ${t.message}")
+            return
+        } catch (t: IllegalStateException) {
+            Log.d(TAG, "réponse rejetée : ${t.message}")
+            return
+        }
+        _accepted.tryEmit(threadId)
     }
 
     private suspend fun onPeerMessage(peer: PeerEntity, blob: ByteArray) {
-        val cipher = PairCipher(peer.keyOut, peer.keyIn)
-        when (val m = cipher.open(blob) ?: return) {
+        if (peer.peerIdentity == null) return onLegacyMessage(peer, blob)
+        val (type, body) = Envelope.open(peer.keyIn, blob) ?: return
+        val hash = Crypto.sha256(blob).hex()
+        ratchets.use {
+            db.withTransaction {
+                if (olm.seen(hash)) return@withTransaction
+                val plain = decrypt(peer, type, body)
+                olm.markSeen(SeenBlobEntity(hash, System.currentTimeMillis()))
+                val m = plain?.let(AppMessage::decode) ?: return@withTransaction
+                handle(peer, m)
+            }
+        }
+    }
+
+    /**
+     * Déchiffre un message Olm du contact, ou null s'il est rejoué, falsifié ou illisible (il est
+     * alors acquitté et oublié). Un message pré-clé que la session ne reconnaît pas peut venir
+     * d'une nouvelle session ouverte par le contact : elle remplace alors l'ancienne.
+     */
+    private suspend fun Ratchets.decrypt(peer: PeerEntity, type: Int, body: ByteArray): ByteArray? {
+        val s = session(peer.threadId) ?: return null
+        try {
+            return s.decrypt(type.toUByte(), body).also { saveSession(peer.threadId) }
+        } catch (t: FfiException) {
+            if (type != 0) { Log.d(TAG, "message rejeté : ${t.message}"); return null }
+        }
+        return try {
+            val inbound = account().createInboundSession(peer.peerIdentity!!, body)
+            saveAccount()
+            adopt(peer.threadId, inbound.session)
+            inbound.plaintext
+        } catch (t: FfiException) {
+            Log.d(TAG, "message rejeté : ${t.message}")
+            null
+        }
+    }
+
+    /** Message déchiffré : texte inséré (puis accusé de réception), ou accusé appliqué. */
+    private suspend fun Ratchets.handle(peer: PeerEntity, m: AppMessage) {
+        when (m) {
             is AppMessage.Text -> {
                 val now = System.currentTimeMillis()
-                val time = minOf(m.sentAt, now)
                 val row = MessageEntity(
-                    m.id.hex(), peer.threadId, "peer", m.body, time, MessageStatus.DELIVERED.code,
+                    m.id.hex(), peer.threadId, "peer", m.body, minOf(m.sentAt, now), MessageStatus.DELIVERED.code,
                     if (m.ttlSeconds > 0) now + m.ttlSeconds * 1000 else null
                 )
                 if (messages.insertIfAbsent(row) != -1L) {
-                    queue(peer.boxOut, cipher.seal(AppMessage.Receipt(listOf(m.id))), null)
+                    queue(peer.boxOut, seal(peer, AppMessage.Receipt(listOf(m.id))), null)
                 }
             }
             is AppMessage.Receipt -> m.ids.forEach { messages.raiseStatus(it.hex(), MessageStatus.DELIVERED.code) }
         }
+    }
+
+    /** Contact appairé avant Olm. */
+    private suspend fun onLegacyMessage(peer: PeerEntity, blob: ByteArray) {
+        val m = PairCipher(peer.keyOut, peer.keyIn).open(blob) ?: return
+        ratchets.use { db.withTransaction { handle(peer, m) } }
     }
 
     /** Courrier reçu pendant le verrouillage, rangé tel quel (chiffré) : on le traite maintenant. */
@@ -256,8 +372,10 @@ class PostOffice(
 
     // ---------------------------------------------------------------- interne
 
-    private suspend fun createPeer(keys: Pairing.PairKeys, name: String, verified: Boolean) {
-        pairing.insertPeer(PeerEntity(keys.threadId, keys.boxOut, keys.boxIn, keys.keyOut, keys.keyIn, System.currentTimeMillis()))
+    private suspend fun createPeer(keys: Pairing.PairKeys, name: String, verified: Boolean, peerIdentity: ByteArray, session: ByteArray) {
+        pairing.insertPeer(
+            PeerEntity(keys.threadId, keys.boxOut, keys.boxIn, keys.keyOut, keys.keyIn, System.currentTimeMillis(), peerIdentity, session)
+        )
         threads.insertIfAbsent(
             ThreadEntity(id = keys.threadId, title = name, verified = verified, ephemeralSeconds = repo.defaultEphemeralSeconds())
         )
@@ -277,6 +395,9 @@ class PostOffice(
         }
     }
 
+    /** Fin de session : états Olm détruits, clé de sérialisation effacée. */
+    fun close() = ratchets.close()
+
     private suspend fun myName(): String = repo.getSetting(ChatRepository.KEY_DISPLAY_NAME)?.takeIf { it.isNotBlank() } ?: "Contact"
 
     private companion object {
@@ -284,6 +405,10 @@ class PostOffice(
         /** Durée de conservation d'un blob par les nœuds (spec §7.3). */
         const val MAX_DAYS = 7
         const val MAILBOX_TTL_MS = MAX_DAYS * 24 * 3600 * 1000L
+        /** Le registre des blobs traités couvre leur durée de conservation, plus un jour. */
+        const val SEEN_KEEP_MS = (MAX_DAYS + 1) * 24 * 3600 * 1000L
+        /** Clair du premier message Olm, envoyé avec l'acceptation. */
+        val HELLO = "calc-hello-v1".toByteArray()
 
         /** Découpe [text] en morceaux d'au plus [maxBytes] octets UTF-8, sans couper un caractère. */
         fun split(text: String, maxBytes: Int): List<String> {

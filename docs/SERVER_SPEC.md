@@ -284,7 +284,7 @@ type 0x11 PUSH   { mailbox_id: [32], blobs: [{ id: [16], blob: bytes }] }       
 type 0x12 NOTIFY { mailbox_id: [32], pending: u16 }                             // « il y a du courrier », si trop gros pour un PUSH
 ```
 
-- `blob` est **toujours** un message déjà chiffré de bout en bout par le client. L'identité de l'expéditeur est dans le chiffré, et la boîte est propre à un contact et à un sens. Le blob est bourré à l'une de quatre tailles fixes. Le chiffrement est le double cliquet Olm (vodozemac, dans le noyau partagé) ; en attendant, AES-256-GCM avec une clé par sens issue de l'appairage. Le serveur **NE DOIT PAS** essayer de l'interpréter.
+- `blob` est **toujours** un message déjà chiffré de bout en bout par le client. L'identité de l'expéditeur est dans le chiffré, et la boîte est propre à un contact et à un sens. Le blob est bourré à l'une de quatre tailles fixes. Le chiffrement est le double cliquet Olm (vodozemac, dans le noyau partagé), placé dans une enveloppe AES-256-GCM avec une clé par sens issue de l'appairage. L'enveloppe cache aux nœuds la clé d'identité qu'un message Olm pré-clé porte en clair. Le serveur **NE DOIT PAS** essayer de l'interpréter.
 - **Gros contenus (médias)** : le client découpe le média en morceaux de taille fixe, chiffrés avec une clé aléatoire, et les dépose en PUT dans une boîte éphémère dédiée. Seule la clé et la référence passent dans le message E2EE. Pour un groupe, le média est donc déposé **une seule fois**, et seule la clé est diffusée à chaque membre.
 - Le serveur **DOIT** rejeter les types inconnus sans effet de bord, et répondre de façon uniforme (pas d'oracle d'erreur exploitable).
 

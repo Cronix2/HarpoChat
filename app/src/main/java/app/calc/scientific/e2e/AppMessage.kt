@@ -21,8 +21,11 @@ sealed class AppMessage {
         const val ID_BYTES = 16
         private const val TEXT_HEADER = 2 + ID_BYTES + 8 + 4
 
-        /** Plus long texte (en octets UTF-8) qu'un message peut porter. */
-        val MAX_TEXT_BYTES = Crypto.MAX_PLAIN - TEXT_HEADER
+        /**
+         * Plus long texte (en octets UTF-8) qu'un message peut porter, une fois chiffré par Olm
+         * puis mis sous enveloppe ([Envelope.MAX_OLM_PLAIN]).
+         */
+        val MAX_TEXT_BYTES = Envelope.MAX_OLM_PLAIN - TEXT_HEADER
 
         fun newId(): ByteArray = Crypto.random(ID_BYTES)
 
@@ -62,12 +65,43 @@ sealed class AppMessage {
 }
 
 /**
- * Chiffrement de bout en bout d'une conversation, dans les deux sens.
+ * Enveloppe d'un message Olm entre deux contacts : type Olm (1 o) ‖ corps, bourré à une taille
+ * fixe puis scellé (AES-256-GCM) avec la clé du sens d'envoi, issue de l'appairage.
  *
- * Implémentation actuelle : AES-256-GCM avec une clé par sens, issue de l'échange X25519
- * authentifié de l'appairage ([Pairing.derive]). Les messages sont bourrés à une taille fixe.
- * Il manque la confidentialité persistante : elle viendra du double cliquet (Olm, vodozemac)
- * intégré au noyau, derrière cette même interface.
+ * Olm assure le secret de bout en bout et la confidentialité persistante. L'enveloppe ajoute deux
+ * choses : le nœud qui stocke le blob ne voit qu'une taille fixe, et il ne voit pas la clé
+ * d'identité qu'un message Olm pré-clé porte en clair (elle permettrait de relier entre elles les
+ * conversations d'un même appareil).
+ */
+object Envelope {
+    private val AAD = "calc-msg-v2".toByteArray()
+
+    /**
+     * Surcoût d'Olm au pire : 154 o pour un message pré-clé (mesure du noyau), 16 o de bourrage
+     * AES-CBC, et une marge pour la croissance des compteurs (entiers à longueur variable).
+     */
+    const val OLM_OVERHEAD = 180
+
+    /** Plus grand texte clair qu'Olm peut chiffrer pour que le blob tienne en 1 400 o. */
+    val MAX_OLM_PLAIN = Crypto.MAX_PLAIN - 1 - OLM_OVERHEAD
+
+    fun seal(keyOut: ByteArray, msgType: Int, body: ByteArray): ByteArray {
+        require(msgType in 0..255)
+        return Crypto.seal(keyOut, Crypto.pad(byteArrayOf(msgType.toByte()) + body), AAD)
+    }
+
+    /** Type Olm et corps, ou null si le blob n'est pas une enveloppe valide pour cette clé. */
+    fun open(keyIn: ByteArray, blob: ByteArray): Pair<Int, ByteArray>? {
+        val p = Crypto.open(keyIn, blob, AAD)?.let(Crypto::unpad) ?: return null
+        if (p.size < 2) return null
+        return (p[0].toInt() and 0xff) to p.copyOfRange(1, p.size)
+    }
+}
+
+/**
+ * Ancien chiffrement des contacts appairés avant l'arrivée d'Olm : AES-256-GCM avec une clé par
+ * sens, sans confidentialité persistante. Gardé seulement pour ces contacts-là ; un nouvel
+ * appairage utilise toujours Olm.
  */
 class PairCipher(private val keyOut: ByteArray, private val keyIn: ByteArray) {
     fun seal(m: AppMessage): ByteArray = Crypto.seal(keyOut, Crypto.pad(AppMessage.encode(m)), AAD)
