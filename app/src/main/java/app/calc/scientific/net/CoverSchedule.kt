@@ -24,6 +24,14 @@ object CoverSchedule {
     /** Trafic montant app verrouillée : réabonnements et ACK, au milieu des leurres. */
     const val UP_RATE_BACKGROUND_HZ = 0.1
 
+    /**
+     * App verrouillée, aucun leurre n'est un loop. Un loop revient par le lien descendant, où la
+     * gateway sert une trame toutes les 10 s en moyenne. Des loops à 0,05/s y doublaient l'attente
+     * d'un PUSH : environ 30 s mesurées (file M/M/1, attente moyenne 1/(μ − λ)). Sans eux,
+     * environ 10 s. Le débit montant ne change pas : un observateur voit le même flux.
+     */
+    const val LOOPS_IN_BACKGROUND = false
+
     /** Prochain intervalle, en millisecondes, pour un tirage uniforme [u] dans [0, 1). */
     fun nextDelayMs(rateHz: Double, u: Double): Long {
         require(rateHz > 0) { "débit nul" }
