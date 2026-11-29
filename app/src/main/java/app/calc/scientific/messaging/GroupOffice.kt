@@ -16,6 +16,7 @@ import app.calc.scientific.e2e.AppMessage
 import app.calc.scientific.e2e.Crypto
 import app.calc.scientific.e2e.GroupMemberKey
 import app.calc.scientific.e2e.hex
+import app.calc.scientific.e2e.unhex
 
 /** Message de contrôle à chiffrer pour le contact [threadId] et à mettre en file. */
 class Outgoing(val threadId: String, val message: AppMessage)
@@ -205,8 +206,6 @@ class GroupOffice(
         prevSecret: ByteArray? = this.prevSecret, prevUntil: Long? = this.prevUntil,
         nextRank: Int = this.nextRank, state: Int = this.state
     ) = GroupEntity(id, isAdmin, adminThreadId, myRank, signingSeed, generation, secret, prevSecret, prevUntil, nextRank, state, createdAt)
-
-    private fun String.unhex(): ByteArray = ByteArray(length / 2) { substring(it * 2, it * 2 + 2).toInt(16).toByte() }
 
     private companion object {
         /** Après un changement de génération, l'ancienne boîte est encore relevée 24 h. */

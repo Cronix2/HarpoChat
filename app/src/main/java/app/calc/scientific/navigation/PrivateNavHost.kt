@@ -17,6 +17,8 @@ import androidx.navigation.navArgument
 import app.calc.scientific.messaging.AddContactScreen
 import app.calc.scientific.messaging.ChatRoute
 import app.calc.scientific.messaging.ConversationsScreen
+import app.calc.scientific.messaging.GroupInfoScreen
+import app.calc.scientific.messaging.NewGroupScreen
 import app.calc.scientific.security.AppLock
 import app.calc.scientific.security.Session
 import app.calc.scientific.settings.ChangeCodesScreen
@@ -28,7 +30,12 @@ private object Routes {
     const val ADD = "add"
     const val SETTINGS = "settings"
     const val CODES = "codes"
+    const val NEW_GROUP = "group/new"
+    const val GROUP_INVITE = "group/{groupId}/invite"
+    const val GROUP_INFO = "group/{groupId}"
     fun chat(id: String) = "chat/$id"
+    fun groupInvite(id: String) = "group/$id/invite"
+    fun groupInfo(id: String) = "group/$id"
 }
 
 /**
@@ -55,12 +62,37 @@ fun PrivateNavHost(session: Session, appLock: AppLock) {
                 protection = protection,
                 onOpenThread = { nav.navigate(Routes.chat(it)) },
                 onAddContact = { nav.navigate(Routes.ADD) },
+                onNewGroup = { nav.navigate(Routes.NEW_GROUP) },
                 onOpenSettings = { nav.navigate(Routes.SETTINGS) },
                 onLock = appLock::lock
             )
         }
         composable(Routes.CHAT, arguments = listOf(navArgument("threadId") { type = NavType.StringType })) { entry ->
-            ChatRoute(session, entry.arguments?.getString("threadId").orEmpty(), onBack = { nav.popBackStack() })
+            ChatRoute(
+                session, entry.arguments?.getString("threadId").orEmpty(),
+                onBack = { nav.popBackStack() },
+                onOpenGroupInfo = { nav.navigate(Routes.groupInfo(it)) },
+                onOpenThread = { id -> nav.navigate(Routes.chat(id)) { popUpTo(Routes.CONVERSATIONS) } }
+            )
+        }
+        composable(Routes.NEW_GROUP) {
+            NewGroupScreen(session, groupId = null, onBack = { nav.popBackStack() }) { id ->
+                nav.navigate(Routes.chat(id)) { popUpTo(Routes.CONVERSATIONS) }
+            }
+        }
+        composable(Routes.GROUP_INVITE, arguments = listOf(navArgument("groupId") { type = NavType.StringType })) { entry ->
+            NewGroupScreen(session, groupId = entry.arguments?.getString("groupId").orEmpty(), onBack = { nav.popBackStack() }) {
+                nav.popBackStack()
+            }
+        }
+        composable(Routes.GROUP_INFO, arguments = listOf(navArgument("groupId") { type = NavType.StringType })) { entry ->
+            val id = entry.arguments?.getString("groupId").orEmpty()
+            GroupInfoScreen(
+                session, id,
+                onBack = { nav.popBackStack() },
+                onInvite = { nav.navigate(Routes.groupInvite(id)) },
+                onDissolved = { nav.popBackStack() }
+            )
         }
         composable(Routes.ADD) {
             AddContactScreen(

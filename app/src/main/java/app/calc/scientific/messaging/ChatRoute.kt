@@ -1,33 +1,99 @@
 // SPDX-License-Identifier: MIT
 package app.calc.scientific.messaging
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.calc.scientific.data.EphemeralChoice
+import app.calc.scientific.data.GROUP_ACTIVE
+import app.calc.scientific.data.GROUP_DISSOLVED
+import app.calc.scientific.data.GROUP_PENDING
+import app.calc.scientific.data.GROUP_REMOVED
+import app.calc.scientific.data.GroupInviteEntity
+import app.calc.scientific.data.THREAD_GROUP
 import app.calc.scientific.security.Session
 import app.calc.scientific.ui.ChatScreen
+import app.calc.scientific.ui.MintPanel
+import app.calc.scientific.ui.PrimaryButton
+import app.calc.scientific.ui.SecondaryButton
+import app.calc.scientific.ui.theme.Palette
 import kotlinx.coroutines.launch
 
 /** Conversation [threadId] : titre, vérification et durée éphémère viennent de la base. */
 @Composable
-fun ChatRoute(session: Session, threadId: String, onBack: () -> Unit) {
+fun ChatRoute(session: Session, threadId: String, onBack: () -> Unit, onOpenGroupInfo: (String) -> Unit, onOpenThread: (String) -> Unit) {
     val repo = session.repo
-    val thread by repo.thread(threadId).collectAsStateWithLifecycle(initialValue = null)
-    val messages by repo.messages(threadId).collectAsStateWithLifecycle(initialValue = emptyList())
+    val post = session.post
+    val thread by remember(threadId) { repo.thread(threadId) }.collectAsStateWithLifecycle(initialValue = null)
+    val messages by remember(threadId) { repo.messages(threadId) }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val invites by remember(threadId) { post.incomingGroupInvites(threadId) }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val group by remember(threadId) { post.group(threadId) }.collectAsStateWithLifecycle(initialValue = null)
+    val members by remember(threadId) { post.groupMembers(threadId) }.collectAsStateWithLifecycle(initialValue = emptyList())
 
     // Tout message affiché est lu.
     LaunchedEffect(threadId, messages.size) { repo.markThreadRead(threadId) }
 
+    val isGroup = thread?.kind == THREAD_GROUP
+    val count = members.count { !it.left }
     ChatScreen(
         title = thread?.title.orEmpty(),
         verified = thread?.verified == true,
         ephemeral = EphemeralChoice.of(thread?.ephemeralSeconds ?: 0),
         messages = messages,
         // Envoi dans la portée de session : il survit à la navigation, pas au verrouillage.
-        onSend = { text -> session.scope.launch { session.post.send(threadId, text) } },
+        onSend = { text -> session.scope.launch { post.send(threadId, text) } },
         onEphemeralChange = { c -> session.scope.launch { repo.setEphemeral(threadId, c.seconds) } },
-        onBack = onBack
+        onBack = onBack,
+        // Hors d'un groupe actif (en attente, retiré, dissous), la liste locale n'est plus à jour : pas de compte.
+        subtitle = when {
+            !isGroup -> null
+            group?.state != GROUP_ACTIVE -> "Groupe"
+            count > 1 -> "$count membres"
+            else -> "1 membre"
+        },
+        onTitleClick = if (isGroup && group != null) ({ onOpenGroupInfo(threadId) }) else null,
+        banner = if (!isGroup && invites.isNotEmpty()) ({
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                invites.forEach { inv -> InviteCard(inv, session, onOpenThread) }
+            }
+        }) else null,
+        showTrust = !isGroup,
+        inputNotice = if (!isGroup) null else when (group?.state) {
+            null, GROUP_PENDING -> "En attente de l'administrateur"
+            GROUP_REMOVED -> "Vous avez été retiré du groupe"
+            GROUP_DISSOLVED -> "Ce groupe a été dissous"
+            else -> "Les messages de groupe arrivent avec la prochaine version du réseau."
+        },
+        // Dans un groupe, la durée de vie est réglée par l'administrateur.
+        ephemeralEditable = !isGroup
     )
+}
+
+@Composable
+private fun InviteCard(inv: GroupInviteEntity, session: Session, onOpenThread: (String) -> Unit) {
+    val ui = rememberCoroutineScope()
+    MintPanel {
+        Text("Invitation au groupe ${inv.name}", style = MaterialTheme.typography.bodyLarge)
+        Text(if (inv.memberCount > 1) "${inv.memberCount} membres" else "1 membre", style = MaterialTheme.typography.bodySmall, color = Palette.Muted)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            SecondaryButton("Refuser", { session.scope.launch { session.post.declineGroup(inv.groupId, inv.threadId) } }, Modifier.weight(1f))
+            PrimaryButton("Rejoindre", {
+                // Acceptation dans la portée de session (elle survit à la navigation), puis ouverture du groupe.
+                val job = session.scope.launch { session.post.acceptGroup(inv.groupId, inv.threadId) }
+                ui.launch { job.join(); onOpenThread(inv.groupId) }
+            }, Modifier.weight(1f))
+        }
+    }
 }

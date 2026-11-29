@@ -54,6 +54,7 @@ object LineIcons {
     val ShieldCheck by lazy { stroke("shield-check", "M12 3 5 6v6c0 4.2 3 7.6 7 9 4-1.4 7-4.8 7-9V6z", "M9 12l2 2 4-4", width = 2f) }
     val Back by lazy { stroke("back", "M15 5 8 12l7 7", width = 1.9f) }
     val Close by lazy { stroke("close", "M6 6l12 12M18 6 6 18", width = 1.9f) }
+    val Users by lazy { stroke("users", circle(9f, 8f, 3.5f), "M2.5 20a6.5 6.5 0 0 1 13 0", "M16 4.6a3.5 3.5 0 0 1 0 6.8M18.5 14.4A6.5 6.5 0 0 1 21.5 20") }
     val Plus by lazy { stroke("plus", "M12 5v14M5 12h14", width = 2f) }
     val Mic by lazy { stroke("mic", rect(9f, 3f, 6f, 11f, 3f), "M5 11a7 7 0 0 0 14 0M12 18v3", width = 2f) }
     val Timer by lazy { stroke("timer", circle(12f, 13f, 8f), "M12 9v4l2.5 2M10 2h4", width = 2f) }
