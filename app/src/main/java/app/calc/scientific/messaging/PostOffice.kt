@@ -4,6 +4,9 @@ package app.calc.scientific.messaging
 import android.util.Log
 import app.calc.scientific.data.AppDatabase
 import app.calc.scientific.data.ChatRepository
+import app.calc.scientific.data.GroupEntity
+import app.calc.scientific.data.GroupInviteEntity
+import app.calc.scientific.data.GroupMemberEntity
 import app.calc.scientific.data.InRequestEntity
 import app.calc.scientific.data.InviteEntity
 import app.calc.scientific.data.MessageEntity
@@ -12,6 +15,7 @@ import app.calc.scientific.data.OutboxEntity
 import app.calc.scientific.data.PeerEntity
 import app.calc.scientific.data.SENDER_ME
 import app.calc.scientific.data.SeenBlobEntity
+import app.calc.scientific.data.THREAD_GROUP
 import app.calc.scientific.data.ThreadEntity
 import app.calc.scientific.e2e.AppMessage
 import app.calc.scientific.e2e.Crypto
@@ -60,6 +64,8 @@ class PostOffice(
     private val threads = db.threadDao()
     private val olm = db.olmDao()
     private val ratchets = Ratchets(db, pickleKey)
+    private val groupDao = db.groupDao()
+    private val groups = GroupOffice(groupDao, threads)
 
     val incomingRequests: Flow<List<InRequestEntity>> = pairing.inRequestsFlow()
     val outgoingRequests: Flow<List<OutRequestEntity>> = pairing.outRequestsFlow()
@@ -211,6 +217,42 @@ class PostOffice(
 
     suspend fun cancelRequest(id: String) = pairing.deleteOutRequest(id)
 
+    // ---------------------------------------------------------------- groupes
+
+    /** Crée un groupe et invite [invitees] (fils de contact Olm). Rend l'identifiant du fil du groupe. */
+    suspend fun createGroup(name: String, invitees: List<String>): String {
+        val ttl = repo.defaultEphemeralSeconds()
+        var id = ""
+        control { groups.create(name.trim(), invitees, ttl).let { (gid, out) -> id = gid; out } }
+        return id
+    }
+
+    suspend fun inviteToGroup(groupId: String, invitees: List<String>) = control { groups.invite(groupId, invitees) }
+    suspend fun acceptGroup(groupId: String, fromThreadId: String) = control { groups.accept(groupId, fromThreadId) }
+    suspend fun declineGroup(groupId: String, fromThreadId: String) = control { groups.decline(groupId, fromThreadId) }
+    suspend fun removeFromGroup(groupId: String, rank: Int) = control { groups.remove(groupId, rank) }
+    suspend fun dissolveGroup(groupId: String) = control { groups.dissolve(groupId) }
+    suspend fun renameMember(groupId: String, rank: Int, name: String?) = groups.setLocalName(groupId, rank, name)
+
+    fun group(groupId: String): Flow<GroupEntity?> = groupDao.groupFlow(groupId)
+    fun groupMembers(groupId: String): Flow<List<GroupMemberEntity>> = groupDao.membersFlow(groupId)
+    fun incomingGroupInvites(threadId: String): Flow<List<GroupInviteEntity>> = groupDao.incomingInvitesFlow(threadId)
+    fun outgoingGroupInvites(groupId: String): Flow<List<GroupInviteEntity>> = groupDao.outgoingInvitesFlow(groupId)
+    fun olmContacts(): Flow<List<ThreadEntity>> = threads.olmContactsFlow()
+
+    /** Exécute [block] et met en file ses messages de contrôle, dans une seule transaction. */
+    private suspend fun control(block: suspend () -> List<Outgoing>) {
+        ratchets.use { db.withTransaction { dispatch(block()) } }
+    }
+
+    /** Chiffre chaque message pour son contact et le met en file. Un contact sans Olm est ignoré. */
+    private suspend fun Ratchets.dispatch(out: List<Outgoing>) {
+        for (o in out) {
+            val peer = pairing.peer(o.threadId)?.takeIf { it.peerIdentity != null } ?: continue
+            queue(peer.boxOut, seal(peer, o.message), null)
+        }
+    }
+
     // ---------------------------------------------------------------- messages
 
     /**
@@ -220,6 +262,7 @@ class PostOffice(
     suspend fun send(threadId: String, text: String) {
         val body = text.trim()
         if (body.isEmpty()) return
+        if (threads.thread(threadId)?.kind == THREAD_GROUP) return // messages de groupe : étape G2
         val peer = pairing.peer(threadId) ?: return repo.sendLocal(threadId, body)
         val ttl = threads.ephemeralSeconds(threadId) ?: 0L
         for (part in split(body, AppMessage.MAX_TEXT_BYTES)) {
@@ -349,7 +392,8 @@ class PostOffice(
                 }
             }
             is AppMessage.Receipt -> m.ids.forEach { messages.raiseStatus(it.hex(), MessageStatus.DELIVERED.code) }
-            else -> Unit
+            // Contrôle de groupe : seulement d'un contact Olm (l'ancien chiffrement n'a pas de confidentialité persistante).
+            else -> if (peer.peerIdentity != null && groups.isGroupControl(m)) dispatch(groups.onControl(peer.threadId, m))
         }
     }
 

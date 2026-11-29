@@ -265,6 +265,7 @@ class GroupOfficeTest {
         override suspend fun ephemeralSeconds(id: String) = t[id]?.ephemeralSeconds
         override suspend fun thread(id: String) = t[id]
         override suspend fun setKind(id: String, kind: Int) { t[id]?.let { t[id] = it.copy(kind = kind) } }
+        override fun olmContactsFlow(): Flow<List<ThreadEntity>> = MutableStateFlow(t.values.filter { it.kind == THREAD_CONTACT })
     }
 
     init {

@@ -46,6 +46,10 @@ interface ThreadDao {
 
     @Query("UPDATE threads SET kind = :kind WHERE id = :id")
     suspend fun setKind(id: String, kind: Int)
+
+    /** Fils de contact chiffrés par Olm : les seuls qu'on peut inviter dans un groupe. */
+    @Query("SELECT t.* FROM threads t JOIN peers p ON p.threadId = t.id WHERE p.peerIdentity IS NOT NULL AND t.kind = 0 ORDER BY t.title COLLATE NOCASE")
+    fun olmContactsFlow(): Flow<List<ThreadEntity>>
 }
 
 @Dao
