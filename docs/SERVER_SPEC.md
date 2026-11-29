@@ -392,7 +392,7 @@ Ce que le client fournit ou attend, afin que les deux implémentations restent a
 | Réception | **Temps réel** : connexion permanente + abonnement par SURB (§7.5) |
 | Noyau protocole | **Crate Rust partagé** entre le serveur et l'app (§9) |
 | Taille du mesh au lancement | **~5 nœuds** : chemins courts, rôles cumulés (§6.1) |
-| Groupes | **Côté client uniquement** (diffusion), invisibles pour le serveur (P6) |
+| Groupes | **Côté client uniquement**, invisibles pour le serveur (P6) : une boîte partagée par groupe, avec Megolm. Voir `docs/design/2026-11-29-groups-design.md` (écarts E25 et E26) |
 | Chiffrement de bout en bout (2026-11-28) | **Olm (vodozemac)** dans le noyau partagé, et non libsignal (licence AGPL, poids, messages post-quantiques plus gros qu'un paquet) |
 
 | Emplacement de `harpochat-core` | Crate du **dépôt `harpochat-server`** (workspace Cargo : `harpochat-core` + `harpochat-server`), consommé par l'app Android **par tag Git** |

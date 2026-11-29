@@ -179,11 +179,15 @@ Ce que la réplique apprend avec E25 : le nombre d'abonnés distincts d'une boî
 
 ## Découpage
 
-1. **G1, sans le noyau** :
+1. **G1, sans le noyau** (fait) :
    - base v5 ;
-   - messages de contrôle sur les sessions de contact (`GroupInvite`, `GroupJoin`, `GroupGen`, `GroupRemoved`, `GroupDissolved`) ;
+   - messages de contrôle sur les sessions de contact (`GroupInvite`, `GroupJoin`, `GroupDecline`, `GroupGen`, `GroupRemoved`, `GroupDissolved`) ;
    - noms générés ;
    - fiche du groupe et invitation.
+   - **Vérifié** :
+     - tests JVM : messages de contrôle, noms générés, et parcours complet sur trois téléphones simulés (entrée, générations, exclusion, dissolution, 30 membres au plus, générations rejouées ou sans moi ignorées) ;
+     - essai sur émulateur à travers le mesh harpo : migration v4 vers v5 sans perte, création, invitation, entrée, fiche vue des deux côtés, exclusion.
+   - **En attendant G2**, l'entrée « Nouveau groupe » n'apparaît que dans les builds debug. Une invitation reçue reste utilisable dans la release.
 2. **G2, avec le noyau** : boîte partagée, Megolm, `SESSION` et `MSG`, envoi et réception, arrière-plan.
 3. **G3** : reconnaissance des contacts, mentions, départ, exclusion, rotation.
 
