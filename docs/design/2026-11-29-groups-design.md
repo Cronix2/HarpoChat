@@ -53,7 +53,7 @@ Le choix de l'approche a été laissé au développeur par le porteur du projet.
 
 ## Identités dans un groupe
 
-Pour chaque groupe, chaque membre crée une **clé de signature propre à ce groupe** (Ed25519, via un compte Olm dédié du noyau). Elle n'a aucun lien avec sa clé d'identité de contact, donc elle ne permet pas de le reconnaître d'un groupe à l'autre.
+Pour chaque groupe, chaque membre crée une **clé de signature propre à ce groupe** (Ed25519, graine aléatoire de 32 o, signature par Bouncy Castle comme `Crypto.ed25519Public`). Elle n'a aucun lien avec sa clé d'identité de contact, donc elle ne permet pas de le reconnaître d'un groupe à l'autre.
 
 Chaque membre a un **rang** : son ordre d'entrée (0 pour l'administrateur), jamais réattribué. Le rang sert d'identifiant court dans les messages et les mentions.
 
@@ -173,7 +173,7 @@ Les tailles fixes (256, 512, 1 024, 1 400 o) restent celles des contacts.
 |---|---|---|
 | E25 | serveur | SUBSCRIBE porte un jeton d'abonné ; une réserve de SURB par (boîte, jeton) ; un PUT pousse vers chaque jeton. Bornes : ≥ 30 jetons par boîte, environ 4 SURB par jeton |
 | E26 | serveur et noyau | champ optionnel `after` (identifiant de blob) dans FETCH, couvert par la signature de lecture |
-| — | noyau | Megolm (GroupSession, InboundGroupSession, sérialisation, export et import de clé) ; signature et vérification Ed25519 du compte Olm |
+| — | noyau | Megolm (GroupSession, InboundGroupSession, sérialisation, export et import de clé). La signature Ed25519 se fait dans l'app (Bouncy Castle) |
 
 Ce que la réplique apprend avec E25 : le nombre d'abonnés distincts d'une boîte, jamais qui ils sont.
 
