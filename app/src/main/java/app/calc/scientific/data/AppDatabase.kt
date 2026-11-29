@@ -13,9 +13,10 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
     entities = [
         ThreadEntity::class, MessageEntity::class, KvEntity::class,
         InviteEntity::class, OutRequestEntity::class, InRequestEntity::class, PeerEntity::class, OutboxEntity::class,
-        OlmAccountEntity::class, SeenBlobEntity::class
+        OlmAccountEntity::class, SeenBlobEntity::class,
+        GroupEntity::class, GroupMemberEntity::class, GroupInviteEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -25,6 +26,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun pairingDao(): PairingDao
     abstract fun outboxDao(): OutboxDao
     abstract fun olmDao(): OlmDao
+    abstract fun groupDao(): GroupDao
 
     companion object {
         /** Nom de fichier neutre. */
@@ -60,6 +62,16 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** v5 : groupes. Les fils existants deviennent des fils de contact. */
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `threads` ADD COLUMN `kind` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `groups` (`id` TEXT NOT NULL, `isAdmin` INTEGER NOT NULL, `adminThreadId` TEXT, `myRank` INTEGER NOT NULL, `signingSeed` BLOB NOT NULL, `generation` INTEGER NOT NULL, `secret` BLOB NOT NULL, `prevSecret` BLOB, `prevUntil` INTEGER, `nextRank` INTEGER NOT NULL, `state` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `group_members` (`groupId` TEXT NOT NULL, `rank` INTEGER NOT NULL, `signingKey` BLOB NOT NULL, `contactThreadId` TEXT, `localName` TEXT, `left` INTEGER NOT NULL, PRIMARY KEY(`groupId`, `rank`))")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `group_invites` (`groupId` TEXT NOT NULL, `threadId` TEXT NOT NULL, `outgoing` INTEGER NOT NULL, `name` TEXT NOT NULL, `memberCount` INTEGER NOT NULL, `at` INTEGER NOT NULL, PRIMARY KEY(`groupId`, `threadId`))")
+            }
+        }
+
         /**
          * Ouvre la base chiffrée avec [key] (32 octets issus du coffre).
          * Appelé uniquement au déverrouillage ; la base est fermée au verrouillage.
@@ -77,7 +89,7 @@ abstract class AppDatabase : RoomDatabase() {
                         db.query("PRAGMA secure_delete = ON").use { it.moveToFirst() }
                     }
                 })
-                .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .fallbackToDestructiveMigration(dropAllTables = true)
                 .build()
         }

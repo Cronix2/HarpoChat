@@ -12,7 +12,8 @@ interface ThreadDao {
     /** Conversations triées par dernière activité, avec aperçu et non-lus. */
     @Query(
         """
-        SELECT t.id, t.title, t.createdAt, t.verified, t.ephemeralSeconds,
+        SELECT t.id, t.title, t.createdAt, t.verified, t.ephemeralSeconds, t.kind,
+            (SELECT COUNT(*) FROM group_members g WHERE g.groupId = t.id AND g.`left` = 0) AS memberCount,
             (SELECT m.body   FROM messages m WHERE m.threadId = t.id ORDER BY m.time DESC LIMIT 1) AS lastBody,
             (SELECT m.time   FROM messages m WHERE m.threadId = t.id ORDER BY m.time DESC LIMIT 1) AS lastTime,
             (SELECT m.sender FROM messages m WHERE m.threadId = t.id ORDER BY m.time DESC LIMIT 1) AS lastSender,
@@ -39,6 +40,12 @@ interface ThreadDao {
 
     @Query("SELECT ephemeralSeconds FROM threads WHERE id = :id")
     suspend fun ephemeralSeconds(id: String): Long?
+
+    @Query("SELECT * FROM threads WHERE id = :id")
+    suspend fun thread(id: String): ThreadEntity?
+
+    @Query("UPDATE threads SET kind = :kind WHERE id = :id")
+    suspend fun setKind(id: String, kind: Int)
 }
 
 @Dao
@@ -123,4 +130,30 @@ interface OutboxDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(o: OutboxEntity)
     @Query("SELECT * FROM outbox ORDER BY createdAt") fun flow(): Flow<List<OutboxEntity>>
     @Query("DELETE FROM outbox WHERE id = :id") suspend fun delete(id: String)
+}
+
+@Dao
+interface GroupDao {
+    @Query("SELECT * FROM `groups` WHERE id = :id") suspend fun group(id: String): GroupEntity?
+    @Query("SELECT * FROM `groups` WHERE id = :id") fun groupFlow(id: String): Flow<GroupEntity?>
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertGroup(g: GroupEntity)
+
+    @Query("SELECT * FROM group_members WHERE groupId = :groupId ORDER BY rank") suspend fun members(groupId: String): List<GroupMemberEntity>
+    @Query("SELECT * FROM group_members WHERE groupId = :groupId ORDER BY rank") fun membersFlow(groupId: String): Flow<List<GroupMemberEntity>>
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertMember(m: GroupMemberEntity)
+    @Query("UPDATE group_members SET localName = :name WHERE groupId = :groupId AND rank = :rank")
+    suspend fun setLocalName(groupId: String, rank: Int, name: String?)
+    @Query("UPDATE group_members SET `left` = 1 WHERE groupId = :groupId AND rank = :rank") suspend fun markLeft(groupId: String, rank: Int)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertInvite(i: GroupInviteEntity)
+    @Query("SELECT * FROM group_invites WHERE groupId = :groupId AND threadId = :threadId")
+    suspend fun invite(groupId: String, threadId: String): GroupInviteEntity?
+    @Query("SELECT * FROM group_invites WHERE threadId = :threadId AND outgoing = 0 ORDER BY at DESC")
+    fun incomingInvitesFlow(threadId: String): Flow<List<GroupInviteEntity>>
+    @Query("SELECT * FROM group_invites WHERE groupId = :groupId AND outgoing = 1 ORDER BY at")
+    fun outgoingInvitesFlow(groupId: String): Flow<List<GroupInviteEntity>>
+    @Query("SELECT * FROM group_invites WHERE groupId = :groupId AND outgoing = 1")
+    suspend fun outgoingInvites(groupId: String): List<GroupInviteEntity>
+    @Query("DELETE FROM group_invites WHERE groupId = :groupId AND threadId = :threadId") suspend fun deleteInvite(groupId: String, threadId: String)
+    @Query("DELETE FROM group_invites WHERE groupId = :groupId") suspend fun deleteInvitesOf(groupId: String)
 }
