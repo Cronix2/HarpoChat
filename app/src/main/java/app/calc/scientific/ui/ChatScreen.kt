@@ -74,7 +74,9 @@ data class ChatMsg(
     val isMine: Boolean,
     val status: MessageStatus = MessageStatus.SENT,
     /** Date de destruction si le fil est éphémère. */
-    val expiresAt: Long? = null
+    val expiresAt: Long? = null,
+    /** Auteur tel que stocké (« me », un contact, ou « rank:N » dans un groupe). */
+    val sender: String = ""
 )
 
 /* ---------- Écran ---------- */
@@ -98,7 +100,9 @@ fun ChatScreen(
     showTrust: Boolean = true,
     /** Si non nul, la saisie est remplacée par ce texte. */
     inputNotice: String? = null,
-    ephemeralEditable: Boolean = true
+    ephemeralEditable: Boolean = true,
+    /** Nom de l'auteur affiché au-dessus d'une bulle reçue (groupe), ou null. */
+    authorOf: ((ChatMsg) -> String?)? = null
 ) {
     var draft by rememberSaveable { mutableStateOf("") }
     var showAttach by remember { mutableStateOf(false) }
@@ -118,7 +122,7 @@ fun ChatScreen(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp)
             ) {
                 if (showTrust) item(key = "trust") { TrustLine(verified) }
-                items(messages, key = { it.id }) { m -> Bubble(m) }
+                items(messages, key = { it.id }) { m -> Bubble(m, if (m.isMine) null else authorOf?.invoke(m)) }
             }
             if (inputNotice != null) {
                 InputNotice(inputNotice)
@@ -240,7 +244,7 @@ private fun TrustLine(verified: Boolean) {
 }
 
 @Composable
-private fun Bubble(m: ChatMsg) {
+private fun Bubble(m: ChatMsg, author: String? = null) {
     val shape = if (m.isMine) RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp) else RoundedCornerShape(20.dp, 20.dp, 20.dp, 6.dp)
     Box(Modifier.fillMaxWidth(), contentAlignment = if (m.isMine) Alignment.CenterEnd else Alignment.CenterStart) {
         Column(
@@ -250,6 +254,7 @@ private fun Bubble(m: ChatMsg) {
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
+            if (author != null) Text(author, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), color = Palette.Mint)
             Text(m.text, style = MaterialTheme.typography.bodyMedium, color = if (m.isMine) Palette.MintText.copy(alpha = 0.95f) else Palette.Text)
             Text(
                 meta(m),

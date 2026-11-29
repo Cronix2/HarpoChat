@@ -6,9 +6,6 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import app.calc.scientific.net.Watch
 import app.calc.scientific.net.WatchCodec
-import java.io.ByteArrayOutputStream
-import java.io.DataInputStream
-import java.io.DataOutputStream
 import java.io.File
 import java.security.KeyStore
 import java.security.SecureRandom

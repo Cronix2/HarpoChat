@@ -27,7 +27,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import app.calc.scientific.BuildConfig
 import app.calc.scientific.data.THREAD_GROUP
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -113,17 +112,14 @@ fun ConversationsScreen(
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Groupes : visibles en debug tant que l'envoi de messages de groupe (étape G2) n'est pas livré.
-            if (BuildConfig.DEBUG) {
-                ExtendedFloatingActionButton(
-                    onClick = onNewGroup,
-                    containerColor = Palette.SurfaceHigh,
-                    contentColor = Palette.Text,
-                    shape = RoundedCornerShape(28.dp),
-                    icon = { Icon(LineIcons.Users, null, Modifier.size(20.dp)) },
-                    text = { Text("Nouveau groupe", style = MaterialTheme.typography.labelLarge) }
-                )
-            }
+            ExtendedFloatingActionButton(
+                onClick = onNewGroup,
+                containerColor = Palette.SurfaceHigh,
+                contentColor = Palette.Text,
+                shape = RoundedCornerShape(28.dp),
+                icon = { Icon(LineIcons.Users, null, Modifier.size(20.dp)) },
+                text = { Text("Nouveau groupe", style = MaterialTheme.typography.labelLarge) }
+            )
             ExtendedFloatingActionButton(
                 onClick = onAddContact,
                 containerColor = Palette.Mint,

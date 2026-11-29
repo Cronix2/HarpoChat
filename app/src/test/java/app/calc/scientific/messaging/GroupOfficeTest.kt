@@ -263,6 +263,7 @@ class GroupOfficeTest {
         val inv = LinkedHashMap<Pair<String, String>, GroupInviteEntity>()
         override suspend fun group(id: String) = g[id]
         override fun groupFlow(id: String): Flow<GroupEntity?> = MutableStateFlow(g[id])
+        override fun activeGroupsFlow(): Flow<List<GroupEntity>> = MutableStateFlow(g.values.filter { it.state == GROUP_ACTIVE })
         override suspend fun upsertGroup(g: GroupEntity) { this.g[g.id] = g }
         override suspend fun members(groupId: String) = m.values.filter { it.groupId == groupId }.sortedBy { it.rank }
         override fun membersFlow(groupId: String): Flow<List<GroupMemberEntity>> = MutableStateFlow(Unit).map { members(groupId) }
