@@ -349,6 +349,7 @@ class PostOffice(
                 }
             }
             is AppMessage.Receipt -> m.ids.forEach { messages.raiseStatus(it.hex(), MessageStatus.DELIVERED.code) }
+            else -> Unit
         }
     }
 
