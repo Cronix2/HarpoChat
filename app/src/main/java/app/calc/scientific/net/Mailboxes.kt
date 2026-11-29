@@ -158,7 +158,7 @@ internal class Mailboxes(private val inbound: suspend (box: ByteArray, blob: Byt
         if (sc == null) { Log.d(TAG, "DELIVER pour un SURB inconnu ${surbId.hex().take(8)}"); return }
         val msg = runCatching { decodeMessage(recoverReply(sc.recovery, payload)) }
             .onFailure { Log.d(TAG, "réponse ${sc.kind} illisible : ${it.message}") }.getOrNull() ?: return
-        Log.d(TAG, "réponse ${sc.kind} : ${msg.javaClass.simpleName}")
+        Log.d(TAG, "réponse ${sc.kind} de ${sc.replica.hex().take(8)} : ${msg.javaClass.simpleName}")
         when (msg) {
             is FfiMessage.FetchResponse -> {
                 deliver(sc, msg.blobs)
@@ -242,7 +242,7 @@ internal class Mailboxes(private val inbound: suspend (box: ByteArray, blob: Byt
             }
         }
         job.put?.let { t -> if (--t.remaining == 0) t.onSent() }
-        Log.d(TAG, "envoi ${job.kind} époque ${job.epoch}")
+        Log.d(TAG, "envoi ${job.kind} époque ${job.epoch} vers ${replica.hex().take(8)}")
         return packet
     }
 

@@ -42,6 +42,7 @@ import kotlin.math.min
  *    (CoverRate), puis demande l'annuaire, vérifié jusqu'aux racines.
  * 3. Émet son trafic montant au rythme d'un processus de Poisson : un vrai paquet s'il y en a,
  *    sinon un leurre, moitié drop, moitié loop. Les loops mesurent le délai et les pertes.
+ *    App verrouillée, les leurres sont tous des drops ([loopCover], voir [CoverSchedule]).
  * 4. Surveille le lien et se reconnecte avec un délai croissant.
  *
  * 5. Achemine le courrier des boîtes surveillées ([Mailboxes]) : abonnements, relèves, dépôts, ACK.
@@ -52,7 +53,9 @@ class MeshClient(
     /** Débit descendant constant demandé à la gateway (trame CoverRate). */
     private val downRateHz: Double = CoverSchedule.DOWN_RATE_FOREGROUND_HZ,
     /** Débit du trafic montant (vrais paquets et leurres). */
-    private val upRateHz: Double = CoverSchedule.UP_RATE_FOREGROUND_HZ
+    private val upRateHz: Double = CoverSchedule.UP_RATE_FOREGROUND_HZ,
+    /** Une moitié des leurres sont des loops ; sinon, tous des drops. */
+    private val loopCover: Boolean = true
 ) {
     /** Silence au-delà duquel le lien est jugé mort : 8 intervalles moyens, 20 s au moins. */
     private val silenceLimitMs = maxOf(20_000L, (8_000 / downRateHz).toLong())
@@ -206,7 +209,7 @@ class MeshClient(
                 continue
             }
             val nodes = view
-            val packet = nodes?.let { runCatching { if (rnd.nextBoolean()) drop(it, l.nodeId) else loop(it, l.nodeId, inbox) }.getOrNull() }
+            val packet = nodes?.let { runCatching { if (!loopCover || rnd.nextBoolean()) drop(it, l.nodeId) else loop(it, l.nodeId, inbox) }.getOrNull() }
             if (packet != null) l.send(FfiFrameKind.SPHINX, packet)
             else l.send(FfiFrameKind.PADDING, ByteArray(0))
         }

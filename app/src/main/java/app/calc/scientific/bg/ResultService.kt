@@ -79,7 +79,12 @@ class ResultService : Service() {
         if (mesh != null) return
         val watches = drop.loadWatches()
         if (watches.isEmpty()) return // aucun contact : pas de trafic inutile
-        mesh = MeshClient(scope, downRateHz = CoverSchedule.DOWN_RATE_BACKGROUND_HZ, upRateHz = CoverSchedule.UP_RATE_BACKGROUND_HZ).also { m ->
+        mesh = MeshClient(
+            scope,
+            downRateHz = CoverSchedule.DOWN_RATE_BACKGROUND_HZ,
+            upRateHz = CoverSchedule.UP_RATE_BACKGROUND_HZ,
+            loopCover = CoverSchedule.LOOPS_IN_BACKGROUND
+        ).also { m ->
             m.inbound = { box, blob ->
                 drop.append(box, blob)
                 notifyResult(this)
