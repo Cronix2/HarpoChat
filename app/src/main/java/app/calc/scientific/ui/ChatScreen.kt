@@ -87,7 +87,18 @@ fun ChatScreen(
     messages: List<ChatMsg>,
     onSend: (String) -> Unit,
     onEphemeralChange: (EphemeralChoice) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    /** Remplace la ligne « Messages conservés » (par exemple « 3 membres »). */
+    subtitle: String? = null,
+    /** Toucher le titre ouvre la fiche (groupe). */
+    onTitleClick: (() -> Unit)? = null,
+    /** Bandeau sous l'en-tête (invitations de groupe). */
+    banner: (@Composable () -> Unit)? = null,
+    /** Ligne de vérification du contact (pas pour un groupe). */
+    showTrust: Boolean = true,
+    /** Si non nul, la saisie est remplacée par ce texte. */
+    inputNotice: String? = null,
+    ephemeralEditable: Boolean = true
 ) {
     var draft by rememberSaveable { mutableStateOf("") }
     var showAttach by remember { mutableStateOf(false) }
@@ -98,22 +109,27 @@ fun ChatScreen(
 
     NoKeyboardLearning {
         Column(Modifier.fillMaxSize().background(Palette.Ink).imePadding()) {
-            ChatHeader(title, verified, ephemeral, onEphemeralChange, onBack)
+            ChatHeader(title, verified, ephemeral, onEphemeralChange, onBack, subtitle, onTitleClick, ephemeralEditable)
+            banner?.invoke()
             LazyColumn(
                 state = listState,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.Bottom),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp)
             ) {
-                item(key = "trust") { TrustLine(verified) }
+                if (showTrust) item(key = "trust") { TrustLine(verified) }
                 items(messages, key = { it.id }) { m -> Bubble(m) }
             }
-            Composer(
-                draft = draft,
-                onDraft = { draft = it },
-                onSend = { onSend(draft.trim()); draft = "" },
-                onAttach = { showAttach = true }
-            )
+            if (inputNotice != null) {
+                InputNotice(inputNotice)
+            } else {
+                Composer(
+                    draft = draft,
+                    onDraft = { draft = it },
+                    onSend = { onSend(draft.trim()); draft = "" },
+                    onAttach = { showAttach = true }
+                )
+            }
         }
     }
     if (showAttach) AttachSheet(onDismiss = { showAttach = false })
@@ -125,7 +141,10 @@ private fun ChatHeader(
     verified: Boolean,
     ephemeral: EphemeralChoice,
     onEphemeralChange: (EphemeralChoice) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    subtitle: String?,
+    onTitleClick: (() -> Unit)?,
+    ephemeralEditable: Boolean
 ) {
     var menu by remember { mutableStateOf(false) }
     Column {
@@ -136,13 +155,18 @@ private fun ChatHeader(
         ) {
             IconAction(LineIcons.Back, "Retour", onBack)
             Avatar(title, size = 40.dp, highlighted = verified)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(
+                Modifier.weight(1f).then(
+                    if (onTitleClick != null) Modifier.clickable(role = Role.Button, onClickLabel = "Voir la fiche", onClick = onTitleClick) else Modifier
+                ),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1)
                     if (verified) Icon(LineIcons.ShieldCheck, "Contact vérifié", tint = Palette.Mint, modifier = Modifier.size(15.dp))
                 }
                 Text(
-                    if (ephemeral == EphemeralChoice.OFF) "Messages conservés" else "Messages éphémères · ${ephemeral.short}",
+                    subtitle ?: if (ephemeral == EphemeralChoice.OFF) "Messages conservés" else "Messages éphémères · ${ephemeral.short}",
                     style = MaterialTheme.typography.labelSmall, color = Palette.Muted
                 )
             }
@@ -151,7 +175,7 @@ private fun ChatHeader(
                     Modifier
                         .heightIn(min = 44.dp)
                         .clip(RoundedCornerShape(22.dp))
-                        .clickable(role = Role.Button, onClickLabel = "Changer la durée des messages") { menu = true }
+                        .clickable(enabled = ephemeralEditable, role = Role.Button, onClickLabel = "Changer la durée des messages") { menu = true }
                         .padding(vertical = 4.dp)
                         .background(Palette.MintPanel, RoundedCornerShape(18.dp))
                         .border(1.dp, Palette.MintPanelLine, RoundedCornerShape(18.dp))
@@ -179,6 +203,18 @@ private fun ChatHeader(
             }
         }
         HorizontalDivider(color = Palette.Line)
+    }
+}
+
+@Composable
+private fun InputNotice(text: String) {
+    Column(Modifier.navigationBarsPadding()) {
+        HorizontalDivider(color = Palette.Line)
+        Text(
+            text,
+            style = MaterialTheme.typography.bodySmall, color = Palette.Muted, textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 18.dp)
+        )
     }
 }
 

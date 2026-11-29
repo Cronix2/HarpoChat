@@ -1,0 +1,183 @@
+// SPDX-License-Identifier: MIT
+package app.calc.scientific.messaging
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.calc.scientific.data.GROUP_ACTIVE
+import app.calc.scientific.data.GroupEntity
+import app.calc.scientific.data.GroupMemberEntity
+import app.calc.scientific.e2e.Crypto
+import app.calc.scientific.e2e.GroupMemberKey
+import app.calc.scientific.e2e.unhex
+import app.calc.scientific.security.Session
+import app.calc.scientific.ui.Avatar
+import app.calc.scientific.ui.Chip
+import app.calc.scientific.ui.GroupLabel
+import app.calc.scientific.ui.PrimaryButton
+import app.calc.scientific.ui.ScreenHeader
+import app.calc.scientific.ui.SecondaryButton
+import app.calc.scientific.ui.theme.LineIcons
+import app.calc.scientific.ui.theme.Palette
+import kotlinx.coroutines.launch
+
+/**
+ * Nom affiché de chaque membre actif, tel que je le vois : « Vous », puis mon surnom local,
+ * puis le nom de mon contact s'il en est un, puis le nom généré (le même chez tous ceux qui ne le
+ * connaissent pas).
+ */
+fun memberNames(group: GroupEntity, members: List<GroupMemberEntity>, contactTitles: Map<String, String>): Map<Int, String> {
+    val generated = GroupNames.assign(group.id.unhex(), members.map { GroupMemberKey(it.rank, it.signingKey) })
+    val myKey = Crypto.ed25519Public(group.signingSeed)
+    return members.associate { m ->
+        m.rank to when {
+            m.signingKey.contentEquals(myKey) -> "Vous"
+            !m.localName.isNullOrBlank() -> m.localName
+            m.contactThreadId != null && contactTitles[m.contactThreadId] != null -> contactTitles.getValue(m.contactThreadId)
+            else -> generated.getValue(m.rank)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun GroupInfoScreen(session: Session, groupId: String, onBack: () -> Unit, onInvite: () -> Unit, onDissolved: () -> Unit) {
+    val post = session.post
+    val group by remember(groupId) { post.group(groupId) }.collectAsStateWithLifecycle(initialValue = null)
+    val members by remember(groupId) { post.groupMembers(groupId) }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val pending by remember(groupId) { post.outgoingGroupInvites(groupId) }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val thread by remember(groupId) { session.repo.thread(groupId) }.collectAsStateWithLifecycle(initialValue = null)
+    val summaries by remember { session.repo.summaries() }.collectAsStateWithLifecycle(initialValue = emptyList())
+    var selected by remember { mutableStateOf<GroupMemberEntity?>(null) }
+    var confirmDissolve by remember { mutableStateOf(false) }
+    val ui = rememberCoroutineScope()
+
+    val g = group ?: return Column(Modifier.fillMaxSize().background(Palette.Ink)) { ScreenHeader("Groupe", onBack) }
+    val active = members.filter { !it.left }
+    val titles = remember(summaries) { summaries.associate { it.id to it.title } }
+    val names = remember(g, members, titles) { memberNames(g, active, titles) }
+    val admin = g.isAdmin && g.state == GROUP_ACTIVE
+
+    Column(Modifier.fillMaxSize().background(Palette.Ink)) {
+        ScreenHeader(thread?.title.orEmpty(), onBack)
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            GroupLabel(if (active.size > 1) "${active.size} membres" else "1 membre")
+            active.forEach { m ->
+                val name = names[m.rank].orEmpty()
+                val me = name == "Vous" && m.signingKey.contentEquals(Crypto.ed25519Public(g.signingSeed))
+                MemberRow(name, admin = m.rank == 0, contact = m.contactThreadId != null && m.localName == null, onClick = if (me) null else ({ selected = m }))
+            }
+            if (pending.isNotEmpty()) {
+                GroupLabel("Invitations envoyées")
+                pending.forEach { p -> Text(titles[p.threadId] ?: "Contact", style = MaterialTheme.typography.bodyMedium, color = Palette.Muted) }
+            }
+            Text(
+                "Les noms viennent de votre téléphone : vos contacts sous le nom que vous leur avez donné, les autres sous un nom généré, le même pour tous ceux qui ne les connaissent pas.",
+                style = MaterialTheme.typography.bodySmall, color = Palette.Faint
+            )
+            if (admin) {
+                PrimaryButton("Inviter des contacts", onInvite, Modifier.fillMaxWidth(), icon = LineIcons.Users)
+                if (!confirmDissolve) {
+                    SecondaryButton("Dissoudre le groupe", { confirmDissolve = true }, Modifier.fillMaxWidth(), danger = true)
+                } else {
+                    Text("Dissoudre définitivement ?", style = MaterialTheme.typography.bodyLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        SecondaryButton("Annuler", { confirmDissolve = false }, Modifier.weight(1f))
+                        SecondaryButton("Dissoudre", {
+                            confirmDissolve = false
+                            ui.launch { post.dissolveGroup(groupId); onDissolved() }
+                        }, Modifier.weight(1f), danger = true)
+                    }
+                }
+            }
+        }
+    }
+
+    selected?.let { m ->
+        ModalBottomSheet(onDismissRequest = { selected = null }, containerColor = Palette.Sheet) {
+            MemberSheet(
+                current = names[m.rank].orEmpty(),
+                localName = m.localName,
+                canRemove = admin && m.rank != 0,
+                onRename = { n -> selected = null; ui.launch { post.renameMember(groupId, m.rank, n) } },
+                onRemove = { selected = null; ui.launch { post.removeFromGroup(groupId, m.rank) } }
+            )
+        }
+    }
+}
+
+@Composable
+private fun MemberRow(name: String, admin: Boolean, contact: Boolean, onClick: (() -> Unit)?) {
+    Row(
+        Modifier.fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Avatar(name, size = 42.dp, highlighted = contact)
+        Text(name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        if (admin) Chip("Administrateur", fg = Palette.Muted, bg = Palette.Surface)
+        if (contact) Chip("Contact")
+    }
+}
+
+@Composable
+private fun MemberSheet(current: String, localName: String?, canRemove: Boolean, onRename: (String?) -> Unit, onRemove: () -> Unit) {
+    var draft by remember { mutableStateOf(localName.orEmpty()) }
+    Column(
+        Modifier.navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(current, style = MaterialTheme.typography.titleLarge)
+        GroupLabel("Renommer pour moi")
+        Box(
+            Modifier.fillMaxWidth().heightIn(min = 52.dp).background(Palette.Surface, RoundedCornerShape(16.dp))
+                .padding(horizontal = 16.dp, vertical = 15.dp),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            if (draft.isEmpty()) Text("Surnom visible sur ce téléphone seulement", style = MaterialTheme.typography.bodyMedium, color = Palette.Faint)
+            BasicTextField(
+                value = draft,
+                onValueChange = { if (it.length <= 40) draft = it.replace("\n", " ") },
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = Palette.Text),
+                cursorBrush = SolidColor(Palette.Mint),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        PrimaryButton("Renommer pour moi", { onRename(draft.ifBlank { null }) }, Modifier.fillMaxWidth())
+        if (canRemove) SecondaryButton("Retirer du groupe", onRemove, Modifier.fillMaxWidth(), danger = true)
+    }
+}

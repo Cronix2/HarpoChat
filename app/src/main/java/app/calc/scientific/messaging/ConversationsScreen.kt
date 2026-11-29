@@ -27,6 +27,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import app.calc.scientific.BuildConfig
+import app.calc.scientific.data.THREAD_GROUP
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,6 +68,7 @@ fun ConversationsScreen(
     protection: ProtectionLevel,
     onOpenThread: (String) -> Unit,
     onAddContact: () -> Unit,
+    onNewGroup: () -> Unit,
     onOpenSettings: () -> Unit,
     onLock: () -> Unit
 ) {
@@ -105,15 +108,31 @@ fun ConversationsScreen(
                 }
             }
         }
-        ExtendedFloatingActionButton(
-            onClick = onAddContact,
-            containerColor = Palette.Mint,
-            contentColor = Palette.OnMint,
-            shape = RoundedCornerShape(28.dp),
-            icon = { Icon(LineIcons.Plus, null, Modifier.size(20.dp)) },
-            text = { Text("Ajouter un contact", style = MaterialTheme.typography.labelLarge) },
-            modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(20.dp)
-        )
+        Column(
+            Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(20.dp),
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // Groupes : visibles en debug tant que l'envoi de messages de groupe (étape G2) n'est pas livré.
+            if (BuildConfig.DEBUG) {
+                ExtendedFloatingActionButton(
+                    onClick = onNewGroup,
+                    containerColor = Palette.SurfaceHigh,
+                    contentColor = Palette.Text,
+                    shape = RoundedCornerShape(28.dp),
+                    icon = { Icon(LineIcons.Users, null, Modifier.size(20.dp)) },
+                    text = { Text("Nouveau groupe", style = MaterialTheme.typography.labelLarge) }
+                )
+            }
+            ExtendedFloatingActionButton(
+                onClick = onAddContact,
+                containerColor = Palette.Mint,
+                contentColor = Palette.OnMint,
+                shape = RoundedCornerShape(28.dp),
+                icon = { Icon(LineIcons.Plus, null, Modifier.size(20.dp)) },
+                text = { Text("Ajouter un contact", style = MaterialTheme.typography.labelLarge) }
+            )
+        }
     }
 
     if (showNetwork) {
@@ -178,6 +197,7 @@ private fun Header(
 
 @Composable
 private fun ThreadRow(t: ThreadSummary, onClick: () -> Unit) {
+    val group = t.kind == THREAD_GROUP
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -190,6 +210,7 @@ private fun ThreadRow(t: ThreadSummary, onClick: () -> Unit) {
                 if (t.verified) Icon(LineIcons.ShieldCheck, "Contact vérifié", tint = Palette.Mint, modifier = Modifier.size(15.dp))
             }
             val preview = when {
+                t.lastBody == null && group -> if (t.memberCount > 1) "Groupe · ${t.memberCount} membres" else "Groupe"
                 t.lastBody == null -> "Nouvelle conversation"
                 t.lastSender == SENDER_ME -> "Vous : ${t.lastBody}"
                 else -> t.lastBody
@@ -205,7 +226,8 @@ private fun ThreadRow(t: ThreadSummary, onClick: () -> Unit) {
         Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(7.dp)) {
             Text(shortTime(t.lastTime ?: t.createdAt), style = MaterialTheme.typography.labelSmall, color = Palette.Faint)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (!t.verified) Chip("À vérifier", fg = Palette.Amber, bg = Color(0xFF2A2116))
+                if (group) Icon(LineIcons.Users, "Groupe", tint = Palette.Muted, modifier = Modifier.size(15.dp))
+                else if (!t.verified) Chip("À vérifier", fg = Palette.Amber, bg = Color(0xFF2A2116))
                 if (t.ephemeralSeconds > 0) Chip(EphemeralChoice.of(t.ephemeralSeconds).short)
                 if (t.unread > 0) {
                     Box(

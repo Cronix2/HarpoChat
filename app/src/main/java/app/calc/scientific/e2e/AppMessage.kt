@@ -14,10 +14,47 @@ sealed class AppMessage {
     /** Accusé de réception des messages [ids] : l'expéditeur les marque « remis ». */
     class Receipt(val ids: List<ByteArray>) : AppMessage()
 
+    // Contrôle des groupes (note 2026-11-29-groups-design.md), sur la session de contact avec l'administrateur.
+
+    /** Invitation de l'administrateur à rejoindre le groupe [groupId]. */
+    class GroupInvite(val groupId: ByteArray, val name: String, val memberCount: Int) : AppMessage()
+
+    /** Réponse de l'invité qui accepte : sa clé de signature propre à ce groupe. */
+    class GroupJoin(val groupId: ByteArray, val signingKey: ByteArray) : AppMessage()
+
+    /** Réponse de l'invité qui refuse. */
+    class GroupDecline(val groupId: ByteArray) : AppMessage()
+
+    /** Nouvelle génération : secret [secret], liste complète des membres, nom et durée de vie. */
+    class GroupGen(
+        val groupId: ByteArray,
+        val generation: Int,
+        val secret: ByteArray,
+        val ttlSeconds: Long,
+        val name: String,
+        val members: List<GroupMemberKey>
+    ) : AppMessage()
+
+    /** L'administrateur m'a retiré du groupe. */
+    class GroupRemoved(val groupId: ByteArray) : AppMessage()
+
+    /** L'administrateur a dissous le groupe. */
+    class GroupDissolved(val groupId: ByteArray) : AppMessage()
+
     companion object {
         private const val VERSION: Byte = 1
         private const val TEXT: Byte = 1
         private const val RECEIPT: Byte = 2
+        private const val GROUP_INVITE: Byte = 3
+        private const val GROUP_JOIN: Byte = 4
+        private const val GROUP_DECLINE: Byte = 5
+        private const val GROUP_GEN: Byte = 6
+        private const val GROUP_REMOVED: Byte = 7
+        private const val GROUP_DISSOLVED: Byte = 8
+        const val GROUP_ID_BYTES = 16
+        const val GROUP_NAME_MAX_BYTES = 48
+        const val GROUP_MAX_MEMBERS = 30
+        private const val KEY_BYTES = 32
         const val ID_BYTES = 16
         private const val TEXT_HEADER = 2 + ID_BYTES + 8 + 4
 
@@ -41,7 +78,37 @@ sealed class AppMessage {
                 ByteBuffer.allocate(3 + ids.size * ID_BYTES).put(VERSION).put(RECEIPT).put(ids.size.toByte())
                     .apply { ids.forEach { put(it) } }.array()
             }
+            is GroupInvite -> {
+                require(m.memberCount in 0..255)
+                val name = groupName(m.name)
+                head(GROUP_INVITE, m.groupId, 2 + name.size).put(m.memberCount.toByte()).put(name.size.toByte()).put(name).array()
+            }
+            is GroupJoin -> {
+                require(m.signingKey.size == KEY_BYTES)
+                head(GROUP_JOIN, m.groupId, KEY_BYTES).put(m.signingKey).array()
+            }
+            is GroupDecline -> head(GROUP_DECLINE, m.groupId, 0).array()
+            is GroupGen -> {
+                require(m.secret.size == KEY_BYTES)
+                require(m.members.size <= GROUP_MAX_MEMBERS) { "trop de membres" }
+                require(m.members.all { it.rank in 0..255 && it.key.size == KEY_BYTES })
+                val name = groupName(m.name)
+                head(GROUP_GEN, m.groupId, 4 + KEY_BYTES + 4 + 1 + m.members.size * (1 + KEY_BYTES) + 1 + name.size)
+                    .putInt(m.generation).put(m.secret).putInt(m.ttlSeconds.toInt()).put(m.members.size.toByte())
+                    .apply { m.members.forEach { put(it.rank.toByte()).put(it.key) } }
+                    .put(name.size.toByte()).put(name).array()
+            }
+            is GroupRemoved -> head(GROUP_REMOVED, m.groupId, 0).array()
+            is GroupDissolved -> head(GROUP_DISSOLVED, m.groupId, 0).array()
         }
+
+        private fun head(type: Byte, groupId: ByteArray, rest: Int): ByteBuffer {
+            require(groupId.size == GROUP_ID_BYTES)
+            return ByteBuffer.allocate(2 + GROUP_ID_BYTES + rest).put(VERSION).put(type).put(groupId)
+        }
+
+        private fun groupName(name: String): ByteArray =
+            name.toByteArray(Charsets.UTF_8).also { require(it.size <= GROUP_NAME_MAX_BYTES) { "nom de groupe trop long" } }
 
         fun decode(b: ByteArray): AppMessage? = runCatching {
             val buf = ByteBuffer.wrap(b)
@@ -58,11 +125,42 @@ sealed class AppMessage {
                     val n = buf.get().toInt() and 0xff
                     Receipt(List(n) { ByteArray(ID_BYTES).also { buf.get(it) } })
                 }
+                GROUP_INVITE -> {
+                    val gid = bytes(buf, GROUP_ID_BYTES)
+                    val count = buf.get().toInt() and 0xff
+                    GroupInvite(gid, name(buf) ?: return null, count)
+                }
+                GROUP_JOIN -> GroupJoin(bytes(buf, GROUP_ID_BYTES), bytes(buf, KEY_BYTES))
+                GROUP_DECLINE -> GroupDecline(bytes(buf, GROUP_ID_BYTES))
+                GROUP_GEN -> {
+                    val gid = bytes(buf, GROUP_ID_BYTES)
+                    val gen = buf.int
+                    val secret = bytes(buf, KEY_BYTES)
+                    val ttl = buf.int.toLong() and 0xffffffffL
+                    val n = buf.get().toInt() and 0xff
+                    if (n > GROUP_MAX_MEMBERS) return null
+                    val members = List(n) { GroupMemberKey(buf.get().toInt() and 0xff, bytes(buf, KEY_BYTES)) }
+                    if (members.map { it.rank }.toSet().size != n) return null
+                    GroupGen(gid, gen, secret, ttl, name(buf) ?: return null, members)
+                }
+                GROUP_REMOVED -> GroupRemoved(bytes(buf, GROUP_ID_BYTES))
+                GROUP_DISSOLVED -> GroupDissolved(bytes(buf, GROUP_ID_BYTES))
                 else -> null
             }
         }.getOrNull()
+
+        private fun bytes(buf: ByteBuffer, n: Int): ByteArray = ByteArray(n).also { buf.get(it) }
+
+        private fun name(buf: ByteBuffer): String? {
+            val len = buf.get().toInt() and 0xff
+            if (len > GROUP_NAME_MAX_BYTES) return null
+            return String(bytes(buf, len), Charsets.UTF_8)
+        }
     }
 }
+
+/** Membre d'un groupe dans une génération : rang (ordre d'entrée, 0 = administrateur) et clé de signature. */
+class GroupMemberKey(val rank: Int, val key: ByteArray)
 
 /**
  * Enveloppe d'un message Olm entre deux contacts : type Olm (1 o) ‖ corps, bourré à une taille

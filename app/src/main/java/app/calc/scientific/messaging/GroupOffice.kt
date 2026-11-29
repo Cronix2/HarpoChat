@@ -1,0 +1,217 @@
+// SPDX-License-Identifier: MIT
+package app.calc.scientific.messaging
+
+import app.calc.scientific.data.GROUP_ACTIVE
+import app.calc.scientific.data.GROUP_DISSOLVED
+import app.calc.scientific.data.GROUP_PENDING
+import app.calc.scientific.data.GROUP_REMOVED
+import app.calc.scientific.data.GroupDao
+import app.calc.scientific.data.GroupEntity
+import app.calc.scientific.data.GroupInviteEntity
+import app.calc.scientific.data.GroupMemberEntity
+import app.calc.scientific.data.THREAD_GROUP
+import app.calc.scientific.data.ThreadDao
+import app.calc.scientific.data.ThreadEntity
+import app.calc.scientific.e2e.AppMessage
+import app.calc.scientific.e2e.Crypto
+import app.calc.scientific.e2e.GroupMemberKey
+import app.calc.scientific.e2e.hex
+import app.calc.scientific.e2e.unhex
+
+/** Message de contrôle à chiffrer pour le contact [threadId] et à mettre en file. */
+class Outgoing(val threadId: String, val message: AppMessage)
+
+/**
+ * Appartenance aux groupes (note 2026-11-29-groups-design.md) : invitations, entrées, générations,
+ * exclusions et dissolution. N'envoie rien lui-même : chaque opération rend les messages de
+ * contrôle à envoyer, que [PostOffice] chiffre et met en file dans la même transaction.
+ *
+ * Règles de confiance :
+ * - côté membre, seul le fil de contact de l'administrateur peut modifier le groupe ;
+ * - côté administrateur, seul un contact invité peut entrer ;
+ * - une génération n'est appliquée que si elle est plus récente et me compte parmi les membres.
+ */
+class GroupOffice(
+    private val groups: GroupDao,
+    private val threads: ThreadDao,
+    private val clock: () -> Long = System::currentTimeMillis
+) {
+    // ---------------------------------------------------------------- administrateur
+
+    /** Crée un groupe dont je suis l'administrateur, et invite [invitees] (fils de contact). */
+    suspend fun create(name: String, invitees: List<String>, ttlSeconds: Long): Pair<String, List<Outgoing>> {
+        val now = clock()
+        val id = Crypto.random(AppMessage.GROUP_ID_BYTES).hex()
+        val seed = Crypto.random(32)
+        groups.upsertGroup(
+            GroupEntity(id, isAdmin = true, adminThreadId = null, myRank = 0, signingSeed = seed, generation = 0,
+                secret = Crypto.random(32), prevSecret = null, prevUntil = null, nextRank = 1, state = GROUP_ACTIVE, createdAt = now)
+        )
+        groups.upsertMember(GroupMemberEntity(id, 0, Crypto.ed25519Public(seed), null, null, false))
+        threads.insertIfAbsent(ThreadEntity(id = id, title = name, createdAt = now, ephemeralSeconds = ttlSeconds, kind = THREAD_GROUP))
+        return id to invite(id, invitees)
+    }
+
+    /** Invite des contacts, sans jamais dépasser [AppMessage.GROUP_MAX_MEMBERS] avec les invitations en cours. */
+    suspend fun invite(groupId: String, invitees: List<String>): List<Outgoing> {
+        val g = groups.group(groupId)?.takeIf { it.isAdmin && it.state == GROUP_ACTIVE } ?: return emptyList()
+        val members = groups.members(groupId).filter { !it.left }
+        val pending = groups.outgoingInvites(groupId)
+        val taken = members.mapNotNull { it.contactThreadId }.toSet() + pending.map { it.threadId }
+        val room = AppMessage.GROUP_MAX_MEMBERS - members.size - pending.size
+        val name = threads.thread(groupId)?.title.orEmpty()
+        return invitees.distinct().filter { it !in taken }.take(maxOf(0, room)).map { t ->
+            groups.insertInvite(GroupInviteEntity(groupId, t, outgoing = true, name = name, memberCount = members.size, at = clock()))
+            Outgoing(t, AppMessage.GroupInvite(g.id.unhex(), name, members.size))
+        }
+    }
+
+    /** Retire le membre [rank] : il est prévenu, et les autres passent à une nouvelle génération. */
+    suspend fun remove(groupId: String, rank: Int): List<Outgoing> {
+        val g = groups.group(groupId)?.takeIf { it.isAdmin && it.state == GROUP_ACTIVE } ?: return emptyList()
+        val m = groups.members(groupId).firstOrNull { it.rank == rank && !it.left && rank != g.myRank } ?: return emptyList()
+        groups.markLeft(groupId, rank)
+        val bye = m.contactThreadId?.let { listOf(Outgoing(it, AppMessage.GroupRemoved(g.id.unhex()))) }.orEmpty()
+        return bye + newGeneration(g)
+    }
+
+    /** Dissout le groupe : chaque membre est prévenu, les invitations en cours sont oubliées. */
+    suspend fun dissolve(groupId: String): List<Outgoing> {
+        val g = groups.group(groupId)?.takeIf { it.isAdmin && it.state == GROUP_ACTIVE } ?: return emptyList()
+        groups.upsertGroup(g.copy(state = GROUP_DISSOLVED))
+        groups.deleteInvitesOf(groupId)
+        return groups.members(groupId).filter { !it.left && it.rank != g.myRank }.mapNotNull { m ->
+            m.contactThreadId?.let { Outgoing(it, AppMessage.GroupDissolved(g.id.unhex())) }
+        }
+    }
+
+    // ---------------------------------------------------------------- invité
+
+    /** Accepte l'invitation reçue de [fromThreadId] : je crée ma clé de signature et je réponds. */
+    suspend fun accept(groupId: String, fromThreadId: String): List<Outgoing> {
+        val inv = groups.invite(groupId, fromThreadId)?.takeIf { !it.outgoing } ?: return emptyList()
+        groups.deleteInvite(groupId, fromThreadId)
+        // Seul un ancien membre retiré repart de zéro (nouvelle clé de signature, nouveau rang).
+        if (groups.group(groupId)?.let { it.state != GROUP_REMOVED } == true) return emptyList()
+        val seed = Crypto.random(32)
+        groups.upsertGroup(
+            GroupEntity(groupId, isAdmin = false, adminThreadId = fromThreadId, myRank = -1, signingSeed = seed, generation = -1,
+                secret = ByteArray(0), prevSecret = null, prevUntil = null, nextRank = 0, state = GROUP_PENDING, createdAt = clock())
+        )
+        threads.insertIfAbsent(ThreadEntity(id = groupId, title = inv.name, createdAt = clock(), kind = THREAD_GROUP))
+        return listOf(Outgoing(fromThreadId, AppMessage.GroupJoin(groupId.unhex(), Crypto.ed25519Public(seed))))
+    }
+
+    suspend fun decline(groupId: String, fromThreadId: String): List<Outgoing> {
+        groups.invite(groupId, fromThreadId)?.takeIf { !it.outgoing } ?: return emptyList()
+        groups.deleteInvite(groupId, fromThreadId)
+        return listOf(Outgoing(fromThreadId, AppMessage.GroupDecline(groupId.unhex())))
+    }
+
+    /** Surnom d'un membre, sur mon téléphone seulement (null : retour au nom par défaut). */
+    suspend fun setLocalName(groupId: String, rank: Int, name: String?) =
+        groups.setLocalName(groupId, rank, name?.trim()?.takeIf { it.isNotEmpty() })
+
+    // ---------------------------------------------------------------- réception
+
+    fun isGroupControl(m: AppMessage): Boolean = when (m) {
+        is AppMessage.GroupInvite, is AppMessage.GroupJoin, is AppMessage.GroupDecline,
+        is AppMessage.GroupGen, is AppMessage.GroupRemoved, is AppMessage.GroupDissolved -> true
+        else -> false
+    }
+
+    /** Message de contrôle reçu du contact [fromThreadId]. Rend ce qu'il faut envoyer en retour. */
+    suspend fun onControl(fromThreadId: String, m: AppMessage): List<Outgoing> = when (m) {
+        is AppMessage.GroupInvite -> { onInvite(fromThreadId, m); emptyList() }
+        is AppMessage.GroupJoin -> onJoin(fromThreadId, m)
+        is AppMessage.GroupDecline -> { groups.deleteInvite(m.groupId.hex(), fromThreadId); emptyList() }
+        is AppMessage.GroupGen -> { onGen(fromThreadId, m); emptyList() }
+        is AppMessage.GroupRemoved -> { endFromAdmin(fromThreadId, m.groupId, GROUP_REMOVED); emptyList() }
+        is AppMessage.GroupDissolved -> { endFromAdmin(fromThreadId, m.groupId, GROUP_DISSOLVED); emptyList() }
+        else -> emptyList()
+    }
+
+    private suspend fun onInvite(from: String, m: AppMessage.GroupInvite) {
+        val id = m.groupId.hex()
+        // Déjà membre, en attente ou groupe dissous : pas de doublon. Un membre retiré peut être réinvité.
+        if (groups.group(id)?.let { it.state != GROUP_REMOVED } == true) return
+        groups.insertInvite(GroupInviteEntity(id, from, outgoing = false, name = m.name, memberCount = m.memberCount, at = clock()))
+    }
+
+    private suspend fun onJoin(from: String, m: AppMessage.GroupJoin): List<Outgoing> {
+        val id = m.groupId.hex()
+        val g = groups.group(id)?.takeIf { it.isAdmin && it.state == GROUP_ACTIVE } ?: return emptyList()
+        groups.invite(id, from)?.takeIf { it.outgoing } ?: return emptyList()
+        groups.deleteInvite(id, from)
+        val active = groups.members(id).filter { !it.left }
+        if (active.size >= AppMessage.GROUP_MAX_MEMBERS || g.nextRank > MAX_RANK) return emptyList()
+        if (active.any { it.signingKey.contentEquals(m.signingKey) }) return emptyList()
+        groups.upsertMember(GroupMemberEntity(id, g.nextRank, m.signingKey, from, null, false))
+        return newGeneration(g.copy(nextRank = g.nextRank + 1))
+    }
+
+    private suspend fun onGen(from: String, m: AppMessage.GroupGen) {
+        val id = m.groupId.hex()
+        val g = groups.group(id) ?: return
+        if (g.isAdmin || from != g.adminThreadId) return
+        if (g.state == GROUP_REMOVED || g.state == GROUP_DISSOLVED) return
+        if (m.generation <= g.generation) return
+        val myKey = Crypto.ed25519Public(g.signingSeed)
+        val me = m.members.firstOrNull { it.key.contentEquals(myKey) } ?: return
+        val known = groups.members(id).associateBy { it.rank }
+        for (k in m.members) {
+            val old = known[k.rank]
+            val contact = if (k.rank == 0) g.adminThreadId else old?.contactThreadId
+            groups.upsertMember(GroupMemberEntity(id, k.rank, k.key, contact, old?.localName, false))
+        }
+        val listed = m.members.map { it.rank }.toSet()
+        known.keys.filter { it !in listed }.forEach { groups.markLeft(id, it) }
+        threads.rename(id, m.name)
+        threads.setEphemeral(id, m.ttlSeconds)
+        val hadSecret = g.generation >= 0 && g.secret.isNotEmpty()
+        groups.upsertGroup(
+            g.copy(
+                myRank = me.rank, generation = m.generation, secret = m.secret,
+                prevSecret = if (hadSecret) g.secret else g.prevSecret,
+                prevUntil = if (hadSecret) clock() + PREVIOUS_WATCH_MS else g.prevUntil,
+                state = GROUP_ACTIVE
+            )
+        )
+    }
+
+    private suspend fun endFromAdmin(from: String, groupId: ByteArray, state: Int) {
+        val g = groups.group(groupId.hex()) ?: return
+        if (g.isAdmin || from != g.adminThreadId || g.state == GROUP_DISSOLVED) return
+        groups.upsertGroup(g.copy(state = state))
+    }
+
+    // ---------------------------------------------------------------- générations
+
+    /** Nouveau secret et liste à jour, envoyés à chaque membre actif sauf moi. */
+    private suspend fun newGeneration(g: GroupEntity): List<Outgoing> {
+        val next = g.copy(
+            generation = g.generation + 1, secret = Crypto.random(32),
+            prevSecret = g.secret, prevUntil = clock() + PREVIOUS_WATCH_MS
+        )
+        groups.upsertGroup(next)
+        val t = threads.thread(g.id)
+        val active = groups.members(g.id).filter { !it.left }
+        val msg = AppMessage.GroupGen(
+            g.id.unhex(), next.generation, next.secret, t?.ephemeralSeconds ?: 0, t?.title.orEmpty(),
+            active.map { GroupMemberKey(it.rank, it.signingKey) }
+        )
+        return active.filter { it.rank != g.myRank }.mapNotNull { m -> m.contactThreadId?.let { Outgoing(it, msg) } }
+    }
+
+    private fun GroupEntity.copy(
+        myRank: Int = this.myRank, generation: Int = this.generation, secret: ByteArray = this.secret,
+        prevSecret: ByteArray? = this.prevSecret, prevUntil: Long? = this.prevUntil,
+        nextRank: Int = this.nextRank, state: Int = this.state
+    ) = GroupEntity(id, isAdmin, adminThreadId, myRank, signingSeed, generation, secret, prevSecret, prevUntil, nextRank, state, createdAt)
+
+    private companion object {
+        /** Après un changement de génération, l'ancienne boîte est encore relevée 24 h. */
+        const val PREVIOUS_WATCH_MS = 24 * 3600 * 1000L
+        const val MAX_RANK = 255
+    }
+}

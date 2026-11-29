@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 package app.calc.scientific.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -13,8 +14,13 @@ data class ThreadEntity(
     /** Code de contrôle comparé en personne lors de l'ajout. */
     val verified: Boolean = false,
     /** Durée de vie des messages en secondes (0 = messages conservés). */
-    val ephemeralSeconds: Long = 0
+    val ephemeralSeconds: Long = 0,
+    /** [THREAD_CONTACT] ou [THREAD_GROUP]. */
+    @ColumnInfo(defaultValue = "0") val kind: Int = THREAD_CONTACT
 )
+
+const val THREAD_CONTACT = 0
+const val THREAD_GROUP = 1
 
 @Entity(
     tableName = "messages",
@@ -48,7 +54,10 @@ data class ThreadSummary(
     val lastBody: String?,
     val lastTime: Long?,
     val lastSender: String?,
-    val unread: Int
+    val unread: Int,
+    val kind: Int,
+    /** Membres actifs, pour un groupe. */
+    val memberCount: Int
 )
 
 const val SENDER_ME = "me"
@@ -141,4 +150,61 @@ class OutboxEntity(
     /** Message dont c'est l'envoi (passe à « envoyé » au départ), ou null. */
     val messageId: String?,
     val createdAt: Long
+)
+
+// ---------------------------------------------------------------------------
+// Groupes (note 2026-11-29-groups-design.md). L'identifiant du groupe sert aussi d'identifiant de fil.
+// ---------------------------------------------------------------------------
+
+const val GROUP_ACTIVE = 0
+/** Invitation acceptée, en attente de la première génération envoyée par l'administrateur. */
+const val GROUP_PENDING = 1
+const val GROUP_REMOVED = 2
+const val GROUP_DISSOLVED = 3
+
+/** Un groupe dont je suis membre ou administrateur, et sa génération courante. */
+@Entity(tableName = "groups")
+class GroupEntity(
+    @PrimaryKey val id: String,
+    val isAdmin: Boolean,
+    /** Fil de contact de l'administrateur (null si c'est moi). */
+    val adminThreadId: String?,
+    /** Mon rang (-1 tant que je n'ai pas reçu de génération). */
+    val myRank: Int,
+    /** Graine de ma clé de signature Ed25519 propre à ce groupe. */
+    val signingSeed: ByteArray,
+    val generation: Int,
+    val secret: ByteArray,
+    /** Génération précédente, encore surveillée jusqu'à [prevUntil]. */
+    val prevSecret: ByteArray?,
+    val prevUntil: Long?,
+    /** Prochain rang à attribuer (administrateur seulement). */
+    val nextRank: Int,
+    /** [GROUP_ACTIVE], [GROUP_PENDING], [GROUP_REMOVED] ou [GROUP_DISSOLVED]. */
+    val state: Int,
+    val createdAt: Long
+)
+
+/** Membre d'un groupe, présent ou parti. Le rang n'est jamais réattribué. */
+@Entity(tableName = "group_members", primaryKeys = ["groupId", "rank"])
+class GroupMemberEntity(
+    val groupId: String,
+    val rank: Int,
+    val signingKey: ByteArray,
+    /** Fil de contact de ce membre, si je le connais. */
+    val contactThreadId: String?,
+    /** Surnom que je lui donne, visible sur mon téléphone seulement. */
+    val localName: String?,
+    val left: Boolean
+)
+
+/** Invitation reçue (dans le fil du contact administrateur) ou envoyée (à un contact). */
+@Entity(tableName = "group_invites", primaryKeys = ["groupId", "threadId"])
+class GroupInviteEntity(
+    val groupId: String,
+    val threadId: String,
+    val outgoing: Boolean,
+    val name: String,
+    val memberCount: Int,
+    val at: Long
 )
