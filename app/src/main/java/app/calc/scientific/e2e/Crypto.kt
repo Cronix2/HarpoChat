@@ -3,8 +3,12 @@ package app.calc.scientific.e2e
 
 import org.bouncycastle.crypto.digests.SHA256Digest
 import org.bouncycastle.crypto.generators.HKDFBytesGenerator
+import org.bouncycastle.crypto.macs.HMac
 import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters
+import org.bouncycastle.crypto.params.Ed25519PublicKeyParameters
 import org.bouncycastle.crypto.params.HKDFParameters
+import org.bouncycastle.crypto.params.KeyParameter
+import org.bouncycastle.crypto.signers.Ed25519Signer
 import org.bouncycastle.crypto.params.X25519PrivateKeyParameters
 import org.bouncycastle.crypto.params.X25519PublicKeyParameters
 import java.security.MessageDigest
@@ -117,4 +121,30 @@ object Crypto {
 
     /** Clé publique Ed25519 dérivée d'une graine de 32 octets (identité de l'appareil). */
     fun ed25519Public(seed: ByteArray): ByteArray = Ed25519PrivateKeyParameters(seed, 0).generatePublicKey().encoded
+
+    /** Signature Ed25519 (64 o) de [message] par la graine [seed]. */
+    fun ed25519Sign(seed: ByteArray, message: ByteArray): ByteArray =
+        Ed25519Signer().run {
+            init(true, Ed25519PrivateKeyParameters(seed, 0))
+            update(message, 0, message.size)
+            generateSignature()
+        }
+
+    /** Vrai si [signature] est une signature Ed25519 valide de [message] par [publicKey] ; faux sur toute erreur. */
+    fun ed25519Verify(publicKey: ByteArray, message: ByteArray, signature: ByteArray): Boolean = runCatching {
+        if (publicKey.size != 32 || signature.size != 64) return false
+        Ed25519Signer().run {
+            init(false, Ed25519PublicKeyParameters(publicKey, 0))
+            update(message, 0, message.size)
+            verifySignature(signature)
+        }
+    }.getOrDefault(false)
+
+    /** HMAC-SHA256 (RFC 2104). */
+    fun hmacSha256(key: ByteArray, data: ByteArray): ByteArray =
+        HMac(SHA256Digest()).run {
+            init(KeyParameter(key))
+            update(data, 0, data.size)
+            ByteArray(macSize).also { doFinal(it, 0) }
+        }
 }
