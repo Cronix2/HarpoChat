@@ -91,7 +91,8 @@ class GroupOffice(
     suspend fun accept(groupId: String, fromThreadId: String): List<Outgoing> {
         val inv = groups.invite(groupId, fromThreadId)?.takeIf { !it.outgoing } ?: return emptyList()
         groups.deleteInvite(groupId, fromThreadId)
-        if (groups.group(groupId) != null) return emptyList()
+        // Seul un ancien membre retiré repart de zéro (nouvelle clé de signature, nouveau rang).
+        if (groups.group(groupId)?.let { it.state != GROUP_REMOVED } == true) return emptyList()
         val seed = Crypto.random(32)
         groups.upsertGroup(
             GroupEntity(groupId, isAdmin = false, adminThreadId = fromThreadId, myRank = -1, signingSeed = seed, generation = -1,
@@ -132,7 +133,8 @@ class GroupOffice(
 
     private suspend fun onInvite(from: String, m: AppMessage.GroupInvite) {
         val id = m.groupId.hex()
-        if (groups.group(id) != null) return // déjà membre (ou ancien membre) : pas de doublon
+        // Déjà membre, en attente ou groupe dissous : pas de doublon. Un membre retiré peut être réinvité.
+        if (groups.group(id)?.let { it.state != GROUP_REMOVED } == true) return
         groups.insertInvite(GroupInviteEntity(id, from, outgoing = false, name = m.name, memberCount = m.memberCount, at = clock()))
     }
 

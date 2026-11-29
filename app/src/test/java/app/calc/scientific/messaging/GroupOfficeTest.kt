@@ -134,6 +134,19 @@ class GroupOfficeTest {
         assertArrayEquals(before, c.groups.group(id)!!.secret)
     }
 
+    @Test fun un_membre_retire_peut_etre_reinvite() = runBlocking {
+        val id = newGroup(ab.first)
+        accept(b, id, ab.second)
+        deliver(a, a.office.remove(id, 1))
+        assertEquals(GROUP_REMOVED, b.groups.group(id)!!.state)
+        deliver(a, a.office.invite(id, listOf(ab.first)))
+        assertNotNull(b.groups.invite(id, ab.second))
+        accept(b, id, ab.second)
+        assertEquals(GROUP_ACTIVE, b.groups.group(id)!!.state)
+        assertEquals(listOf(0, 2), active(b, id).map { it.rank })
+        assertEquals(2, b.groups.group(id)!!.myRank)
+    }
+
     @Test fun dissolution() = runBlocking {
         val id = newGroup(ab.first)
         accept(b, id, ab.second)
