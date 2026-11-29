@@ -9,6 +9,7 @@ import app.calc.scientific.data.GroupDao
 import app.calc.scientific.data.GroupEntity
 import app.calc.scientific.data.GroupInviteEntity
 import app.calc.scientific.data.GroupMemberEntity
+import app.calc.scientific.data.GroupSessionEntity
 import app.calc.scientific.data.THREAD_CONTACT
 import app.calc.scientific.data.THREAD_GROUP
 import app.calc.scientific.data.ThreadDao
@@ -147,6 +148,21 @@ class GroupOfficeTest {
         assertEquals(2, b.groups.group(id)!!.myRank)
     }
 
+    @Test fun nouvelle_generation_oublie_la_session_sortante() = runBlocking {
+        val id = newGroup(ab.first, ac.first)
+        accept(b, id, ab.second)
+        a.groups.saveOutbound(id, byteArrayOf(1), 5, 10L)
+        b.groups.saveOutbound(id, byteArrayOf(2), 7, 11L)
+        assertEquals(7, b.groups.group(id)!!.outboundCount)
+        accept(c, id, ac.second)
+        for (p in listOf(a, b)) {
+            val g = p.groups.group(id)!!
+            assertNull(g.outboundSession)
+            assertEquals(0, g.outboundCount)
+            assertNull(g.outboundAt)
+        }
+    }
+
     @Test fun dissolution() = runBlocking {
         val id = newGroup(ab.first)
         accept(b, id, ab.second)
@@ -266,6 +282,14 @@ class GroupOfficeTest {
         override suspend fun outgoingInvites(groupId: String) = inv.values.filter { it.groupId == groupId && it.outgoing }
         override suspend fun deleteInvite(groupId: String, threadId: String) { inv.remove(groupId to threadId) }
         override suspend fun deleteInvitesOf(groupId: String) { inv.keys.removeAll { it.first == groupId } }
+        val sess = LinkedHashMap<Pair<String, String>, GroupSessionEntity>()
+        override suspend fun sessions(groupId: String, rank: Int) = sess.values.filter { it.groupId == groupId && it.rank == rank }.sortedByDescending { it.at }
+        override suspend fun upsertSession(s: GroupSessionEntity) { sess[s.groupId to s.sessionId] = s }
+        override suspend fun saveOutbound(groupId: String, pickle: ByteArray?, count: Int, at: Long?) {
+            g[groupId]?.let { x ->
+                g[groupId] = GroupEntity(x.id, x.isAdmin, x.adminThreadId, x.myRank, x.signingSeed, x.generation, x.secret, x.prevSecret, x.prevUntil, x.nextRank, x.state, x.createdAt, pickle, count, at)
+            }
+        }
     }
 
     class FakeThreadDao : ThreadDao {

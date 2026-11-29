@@ -203,11 +203,18 @@ class GroupOffice(
         return active.filter { it.rank != g.myRank }.mapNotNull { m -> m.contactThreadId?.let { Outgoing(it, msg) } }
     }
 
+    /** Copie ; un changement de génération oublie la session Megolm sortante (une nouvelle sera créée). */
     private fun GroupEntity.copy(
         myRank: Int = this.myRank, generation: Int = this.generation, secret: ByteArray = this.secret,
         prevSecret: ByteArray? = this.prevSecret, prevUntil: Long? = this.prevUntil,
         nextRank: Int = this.nextRank, state: Int = this.state
-    ) = GroupEntity(id, isAdmin, adminThreadId, myRank, signingSeed, generation, secret, prevSecret, prevUntil, nextRank, state, createdAt)
+    ): GroupEntity {
+        val keep = generation == this.generation
+        return GroupEntity(
+            id, isAdmin, adminThreadId, myRank, signingSeed, generation, secret, prevSecret, prevUntil, nextRank, state, createdAt,
+            if (keep) outboundSession else null, if (keep) outboundCount else 0, if (keep) outboundAt else null
+        )
+    }
 
     private companion object {
         /** Après un changement de génération, l'ancienne boîte est encore relevée 24 h. */

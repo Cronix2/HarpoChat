@@ -160,4 +160,11 @@ interface GroupDao {
     suspend fun outgoingInvites(groupId: String): List<GroupInviteEntity>
     @Query("DELETE FROM group_invites WHERE groupId = :groupId AND threadId = :threadId") suspend fun deleteInvite(groupId: String, threadId: String)
     @Query("DELETE FROM group_invites WHERE groupId = :groupId") suspend fun deleteInvitesOf(groupId: String)
+
+    /** Sessions entrantes d'un membre, de la plus récente à la plus ancienne. */
+    @Query("SELECT * FROM group_sessions WHERE groupId = :groupId AND rank = :rank ORDER BY at DESC")
+    suspend fun sessions(groupId: String, rank: Int): List<GroupSessionEntity>
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertSession(s: GroupSessionEntity)
+    @Query("UPDATE `groups` SET outboundSession = :pickle, outboundCount = :count, outboundAt = :at WHERE id = :groupId")
+    suspend fun saveOutbound(groupId: String, pickle: ByteArray?, count: Int, at: Long?)
 }
