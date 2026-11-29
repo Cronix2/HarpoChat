@@ -20,9 +20,11 @@ import app.calc.scientific.data.ThreadEntity
 import app.calc.scientific.e2e.AppMessage
 import app.calc.scientific.e2e.Crypto
 import app.calc.scientific.e2e.Envelope
+import app.calc.scientific.e2e.GroupEnvelope
 import app.calc.scientific.e2e.PairCipher
 import app.calc.scientific.e2e.Pairing
 import app.calc.scientific.e2e.hex
+import app.calc.scientific.e2e.unhex
 import app.calc.scientific.net.MeshClient
 import app.calc.scientific.net.Watch
 import app.calc.scientific.security.DropBox
@@ -66,6 +68,7 @@ class PostOffice(
     private val ratchets = Ratchets(db, pickleKey)
     private val groupDao = db.groupDao()
     private val groups = GroupOffice(groupDao, threads)
+    private val groupMail = GroupMail(db, pickleKey)
 
     val incomingRequests: Flow<List<InRequestEntity>> = pairing.inRequestsFlow()
     val outgoingRequests: Flow<List<OutRequestEntity>> = pairing.outRequestsFlow()
@@ -78,6 +81,8 @@ class PostOffice(
         class Request(val invite: InviteEntity) : Route()
         class Response(val request: OutRequestEntity) : Route()
         class Peer(val peer: PeerEntity) : Route()
+        /** Boîte partagée d'une génération de groupe (courante, ou précédente jusqu'à [until]). */
+        class Group(val groupId: String, val secret: ByteArray, val generation: Int, val until: Long?) : Route()
     }
 
     @Volatile private var routes: Map<String, Route> = emptyMap()
@@ -87,15 +92,31 @@ class PostOffice(
     fun start() {
         mesh.inbound = ::onBlob
         scope.launch {
-            combine(pairing.invitesFlow(), pairing.outRequestsFlow(), pairing.peersFlow()) { inv, out, peers ->
+            combine(pairing.invitesFlow(), pairing.outRequestsFlow(), pairing.peersFlow(), groupDao.activeGroupsFlow()) { inv, out, peers, grps ->
+                val now = System.currentTimeMillis()
+                // Boîtes de groupe : génération courante, et précédente pendant 24 h (messages partis avant le changement).
+                val groupBoxes = grps.flatMap { g ->
+                    val gid = g.id.unhex()
+                    buildList {
+                        if (g.secret.isNotEmpty()) add(Triple(g, GroupEnvelope.keys(gid, g.secret).box, Route.Group(g.id, g.secret, g.generation, null)))
+                        val prev = g.prevSecret
+                        if (prev != null && (g.prevUntil ?: 0) > now) {
+                            add(Triple(g, GroupEnvelope.keys(gid, prev).box, Route.Group(g.id, prev, g.generation - 1, g.prevUntil)))
+                        }
+                    }
+                }
                 buildMap {
                     inv.forEach { put(Pairing.requestBox(it.secret).hex(), Route.Request(it)) }
                     out.forEach { put(Pairing.responseBox(it.secret, it.kB).hex(), Route.Response(it)) }
                     peers.forEach { put(it.boxIn.hex(), Route.Peer(it)) }
+                    groupBoxes.forEach { (_, box, route) -> put(box.hex(), route) }
                 } to buildList {
                     inv.forEach { add(Watch(Pairing.requestBox(it.secret), it.createdAt)) }
                     out.forEach { add(Watch(Pairing.responseBox(it.secret, it.kB), it.createdAt)) }
                     peers.forEach { add(Watch(it.boxIn, it.createdAt)) }
+                    groupBoxes.forEach { (g, box, _) ->
+                        add(Watch(box, g.createdAt, shared = true, token = GroupEnvelope.subscriberToken(g.signingSeed, box)))
+                    }
                 }
             }.collect { (map, watches) ->
                 routes = map
@@ -262,7 +283,7 @@ class PostOffice(
     suspend fun send(threadId: String, text: String) {
         val body = text.trim()
         if (body.isEmpty()) return
-        if (threads.thread(threadId)?.kind == THREAD_GROUP) return // messages de groupe : étape G2
+        if (threads.thread(threadId)?.kind == THREAD_GROUP) return sendToGroup(threadId, body)
         val peer = pairing.peer(threadId) ?: return repo.sendLocal(threadId, body)
         val ttl = threads.ephemeralSeconds(threadId) ?: 0L
         for (part in split(body, AppMessage.MAX_TEXT_BYTES)) {
@@ -274,6 +295,31 @@ class PostOffice(
                         MessageEntity(id.hex(), threadId, SENDER_ME, part, now, MessageStatus.SENDING.code, if (ttl > 0) now + ttl * 1000 else null)
                     )
                     queue(peer.boxOut, seal(peer, AppMessage.Text(id, now, ttl, part)), id.hex())
+                }
+            }
+        }
+    }
+
+    /**
+     * Message de groupe : un dépôt dans la boîte partagée (précédé de ma clé de session si elle est neuve).
+     * Pas d'accusé de réception dans un groupe : le message passe à « envoyé » à son départ.
+     */
+    private suspend fun sendToGroup(groupId: String, body: String) {
+        val ttl = threads.ephemeralSeconds(groupId) ?: 0L
+        for (part in split(body, GroupEnvelope.MAX_TEXT_BYTES)) {
+            val id = AppMessage.newId()
+            val now = System.currentTimeMillis()
+            ratchets.use {
+                db.withTransaction {
+                    val g = groupDao.group(groupId) ?: return@withTransaction
+                    val blobs = groupMail.compose(groupId, AppMessage.Text(id, now, ttl, part))
+                    if (blobs.isEmpty()) return@withTransaction
+                    messages.insert(
+                        MessageEntity(id.hex(), groupId, SENDER_ME, part, now, MessageStatus.SENDING.code, if (ttl > 0) now + ttl * 1000 else null)
+                    )
+                    val box = GroupEnvelope.keys(g.id.unhex(), g.secret).box
+                    // Ordre de la file : la clé de session avant le message.
+                    blobs.forEachIndexed { i, b -> queue(box, b, if (i == blobs.lastIndex) id.hex() else null, now + i) }
                 }
             }
         }
@@ -294,6 +340,9 @@ class PostOffice(
             is Route.Request -> onRequest(route.invite, blob)
             is Route.Response -> onAccept(route.request, blob)
             is Route.Peer -> onPeerMessage(route.peer, blob)
+            is Route.Group -> if (route.until == null || route.until > System.currentTimeMillis()) {
+                ratchets.use { db.withTransaction { groupMail.receive(route.groupId, route.secret, route.generation, blob) } }
+            }
             null -> Unit // boîte qui n'est plus surveillée : le blob est acquitté et oublié
         }
     }
@@ -426,8 +475,8 @@ class PostOffice(
         )
     }
 
-    private suspend fun queue(box: ByteArray, blob: ByteArray, messageId: String?) =
-        outbox.insert(OutboxEntity(Crypto.random(16).hex(), box, blob, messageId, System.currentTimeMillis()))
+    private suspend fun queue(box: ByteArray, blob: ByteArray, messageId: String?, at: Long = System.currentTimeMillis()) =
+        outbox.insert(OutboxEntity(Crypto.random(16).hex(), box, blob, messageId, at))
 
     private suspend fun onSent(row: OutboxEntity) {
         try {

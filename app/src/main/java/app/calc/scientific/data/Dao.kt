@@ -140,6 +140,8 @@ interface OutboxDao {
 interface GroupDao {
     @Query("SELECT * FROM `groups` WHERE id = :id") suspend fun group(id: String): GroupEntity?
     @Query("SELECT * FROM `groups` WHERE id = :id") fun groupFlow(id: String): Flow<GroupEntity?>
+    /** Groupes dont je reçois les messages : leurs boîtes sont surveillées. */
+    @Query("SELECT * FROM `groups` WHERE state = 0") fun activeGroupsFlow(): Flow<List<GroupEntity>>
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertGroup(g: GroupEntity)
 
     @Query("SELECT * FROM group_members WHERE groupId = :groupId ORDER BY rank") suspend fun members(groupId: String): List<GroupMemberEntity>
@@ -160,4 +162,11 @@ interface GroupDao {
     suspend fun outgoingInvites(groupId: String): List<GroupInviteEntity>
     @Query("DELETE FROM group_invites WHERE groupId = :groupId AND threadId = :threadId") suspend fun deleteInvite(groupId: String, threadId: String)
     @Query("DELETE FROM group_invites WHERE groupId = :groupId") suspend fun deleteInvitesOf(groupId: String)
+
+    /** Sessions entrantes d'un membre, de la plus récente à la plus ancienne. */
+    @Query("SELECT * FROM group_sessions WHERE groupId = :groupId AND rank = :rank ORDER BY at DESC")
+    suspend fun sessions(groupId: String, rank: Int): List<GroupSessionEntity>
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertSession(s: GroupSessionEntity)
+    @Query("UPDATE `groups` SET outboundSession = :pickle, outboundCount = :count, outboundAt = :at WHERE id = :groupId")
+    suspend fun saveOutbound(groupId: String, pickle: ByteArray?, count: Int, at: Long?)
 }

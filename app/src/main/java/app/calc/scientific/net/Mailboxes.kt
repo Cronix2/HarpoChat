@@ -11,9 +11,11 @@ import org.corekit.FfiRoute
 import org.corekit.FfiSizeClass
 import org.corekit.buildAck
 import org.corekit.buildFetch
+import org.corekit.buildFetchAfter
 import org.corekit.buildForward
 import org.corekit.buildPut
 import org.corekit.buildSubscribe
+import org.corekit.buildSubscribeWithToken
 import org.corekit.createSurb
 import org.corekit.decodeMessage
 import org.corekit.epochOf
@@ -28,7 +30,12 @@ import java.security.MessageDigest
 import java.util.PriorityQueue
 
 /** Boîte surveillée : son secret de paire (directionnel) et la date depuis laquelle elle peut contenir du courrier. */
-class Watch(val box: ByteArray, val sinceMs: Long)
+/**
+ * Boîte à surveiller. Une boîte [shared] (groupe) n'est jamais acquittée : un ACK la viderait pour
+ * tous les membres. Elle est suivie avec un jeton d'abonné ([token], E25) et relevée après le
+ * dernier blob lu (E26).
+ */
+class Watch(val box: ByteArray, val sinceMs: Long, val shared: Boolean = false, val token: ByteArray? = null)
 
 /**
  * Boîtes aux lettres côté téléphone (spec §7, guide d'intégration §7 et §8.3).
@@ -83,6 +90,8 @@ internal class Mailboxes(private val inbound: suspend (box: ByteArray, blob: Byt
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?) = size > 2048
     }
     private var subscribedEpoch = 0u
+    /** Boîtes partagées : dernier blob lu, par boîte, époque et réplique (identifiants propres à chaque réplique). */
+    private val lastIds = HashMap<String, ByteArray>()
     private var lastRefreshAt = 0L
 
     // ---------------------------------------------------------------- API
@@ -183,6 +192,8 @@ internal class Mailboxes(private val inbound: suspend (box: ByteArray, blob: Byt
     // ---------------------------------------------------------------- interne
 
     private suspend fun deliver(sc: SurbCtx, blobs: List<FfiBlob>) {
+        val shared = synchronized(lock) { watches[sc.box.hex()]?.shared == true }
+        var stalled = false
         for (b in blobs) {
             val h = MessageDigest.getInstance("SHA-256").digest(b.blob).hex()
             val fresh = synchronized(lock) { seen.put(h, true) == null }
@@ -193,10 +204,15 @@ internal class Mailboxes(private val inbound: suspend (box: ByteArray, blob: Byt
                     // Pas d'ACK : le blob reste sur la réplique et reviendra à la prochaine relève.
                     synchronized(lock) { seen.remove(h) }
                     Log.d(TAG, "blob non traité : ${t.message}")
+                    stalled = true
                     continue
                 }
             }
-            synchronized(lock) { enqueue(Job(Kind.ACK, sc.box, sc.epoch, 1, replica = sc.replica, ids = listOf(b.id))) }
+            synchronized(lock) {
+                if (!shared) enqueue(Job(Kind.ACK, sc.box, sc.epoch, 1, replica = sc.replica, ids = listOf(b.id)))
+                // Boîte partagée : la relève suivante reprend après ce blob, sauf si un blob précédent a échoué.
+                else if (!stalled) lastIds[cursorKey(sc.box, sc.epoch, sc.replica)] = b.id
+            }
         }
     }
 
@@ -235,10 +251,19 @@ internal class Mailboxes(private val inbound: suspend (box: ByteArray, blob: Byt
         val packet = when (job.kind) {
             Kind.PUT -> forward(buildPut(k, job.blob!!), replica, c)
             Kind.ACK -> forward(buildAck(k, job.ids, now), replica, c)
-            Kind.FETCH -> forward(buildFetch(k, FETCH_MAX, surbsFor(Kind.FETCH, job, replica, c, FETCH_SURBS), now), replica, c)
+            Kind.FETCH -> {
+                val surbs = surbsFor(Kind.FETCH, job, replica, c, FETCH_SURBS)
+                val after = lastIds[cursorKey(job.box, job.epoch, replica)]
+                val env = if (after != null) buildFetchAfter(k, FETCH_MAX, after, surbs, now) else buildFetch(k, FETCH_MAX, surbs, now)
+                forward(env, replica, c)
+            }
             Kind.SUBSCRIBE -> {
                 val n = sizes(FfiSizeClass.SMALL).maxSurbsPerSubscribe.toInt()
-                forward(buildSubscribe(k, surbsFor(Kind.SUBSCRIBE, job, replica, c, n), now + SUBSCRIBE_SECS, now), replica, c)
+                val surbs = surbsFor(Kind.SUBSCRIBE, job, replica, c, n)
+                val token = watches[job.box.hex()]?.token
+                val env = if (token != null) buildSubscribeWithToken(k, token, surbs, now + SUBSCRIBE_SECS, now)
+                else buildSubscribe(k, surbs, now + SUBSCRIBE_SECS, now)
+                forward(env, replica, c)
             }
         }
         job.put?.let { t -> if (--t.remaining == 0) t.onSent() }
@@ -268,6 +293,8 @@ internal class Mailboxes(private val inbound: suspend (box: ByteArray, blob: Byt
         surbs[id.hex()] = SurbCtx(kind, job.box, job.epoch, replica, s.recovery, System.currentTimeMillis() + ttl)
         s.surb
     }
+
+    private fun cursorKey(box: ByteArray, epoch: UInt, replica: ByteArray) = box.hex() + ":" + epoch + ":" + replica.hex()
 
     private fun keysFor(box: ByteArray, epoch: UInt): FfiMailboxKeys =
         keys.getOrPut(box.hex() + ":" + epoch) {

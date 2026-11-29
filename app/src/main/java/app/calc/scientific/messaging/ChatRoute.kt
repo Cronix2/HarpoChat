@@ -41,12 +41,17 @@ fun ChatRoute(session: Session, threadId: String, onBack: () -> Unit, onOpenGrou
     val invites by remember(threadId) { post.incomingGroupInvites(threadId) }.collectAsStateWithLifecycle(initialValue = emptyList())
     val group by remember(threadId) { post.group(threadId) }.collectAsStateWithLifecycle(initialValue = null)
     val members by remember(threadId) { post.groupMembers(threadId) }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val summaries by remember { repo.summaries() }.collectAsStateWithLifecycle(initialValue = emptyList())
 
     // Tout message affiché est lu.
     LaunchedEffect(threadId, messages.size) { repo.markThreadRead(threadId) }
 
     val isGroup = thread?.kind == THREAD_GROUP
     val count = members.count { !it.left }
+    // Noms des auteurs tels que je les vois (membres partis compris, pour leurs anciens messages).
+    val names = remember(group, members, summaries) {
+        group?.let { g -> memberNames(g, members, summaries.associate { it.id to it.title }) }.orEmpty()
+    }
     ChatScreen(
         title = thread?.title.orEmpty(),
         verified = thread?.verified == true,
@@ -74,10 +79,11 @@ fun ChatRoute(session: Session, threadId: String, onBack: () -> Unit, onOpenGrou
             null, GROUP_PENDING -> "En attente de l'administrateur"
             GROUP_REMOVED -> "Vous avez été retiré du groupe"
             GROUP_DISSOLVED -> "Ce groupe a été dissous"
-            else -> "Les messages de groupe arrivent avec la prochaine version du réseau."
+            else -> null
         },
         // Dans un groupe, la durée de vie est réglée par l'administrateur.
-        ephemeralEditable = !isGroup
+        ephemeralEditable = !isGroup,
+        authorOf = if (isGroup) ({ m -> m.sender.removePrefix(GroupMail.SENDER_RANK).toIntOrNull()?.let { names[it] } ?: "Membre" }) else null
     )
 }
 

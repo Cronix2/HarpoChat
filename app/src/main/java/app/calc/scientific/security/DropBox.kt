@@ -5,9 +5,7 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import app.calc.scientific.net.Watch
-import java.io.ByteArrayOutputStream
-import java.io.DataInputStream
-import java.io.DataOutputStream
+import app.calc.scientific.net.WatchCodec
 import java.io.File
 import java.security.KeyStore
 import java.security.SecureRandom
@@ -41,23 +39,11 @@ class DropBox(context: Context) {
     /** Écrit la liste des boîtes à relever (appelé par la session déverrouillée à chaque changement). */
     @Synchronized
     fun saveWatches(watches: List<Watch>) {
-        val out = ByteArrayOutputStream()
-        DataOutputStream(out).use { d ->
-            d.writeInt(watches.size)
-            watches.forEach { d.write(it.box); d.writeLong(it.sinceMs) }
-        }
-        writeSealed(index, out.toByteArray())
+        writeSealed(index, WatchCodec.encode(watches))
     }
 
     @Synchronized
-    fun loadWatches(): List<Watch> {
-        val plain = readSealed(index) ?: return emptyList()
-        return runCatching {
-            DataInputStream(plain.inputStream()).use { d ->
-                List(d.readInt()) { Watch(ByteArray(32).also { b -> d.readFully(b) }, d.readLong()) }
-            }
-        }.getOrDefault(emptyList())
-    }
+    fun loadWatches(): List<Watch> = readSealed(index)?.let(WatchCodec::decode) ?: emptyList()
 
     /** Range un blob reçu pendant le verrouillage. */
     @Synchronized

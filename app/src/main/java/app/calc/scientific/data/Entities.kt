@@ -182,7 +182,23 @@ class GroupEntity(
     val nextRank: Int,
     /** [GROUP_ACTIVE], [GROUP_PENDING], [GROUP_REMOVED] ou [GROUP_DISSOLVED]. */
     val state: Int,
-    val createdAt: Long
+    val createdAt: Long,
+    /** Ma session Megolm sortante pour la génération courante, sérialisée et chiffrée (null : à créer). */
+    val outboundSession: ByteArray? = null,
+    /** Messages envoyés avec cette session (rotation à 100). */
+    @ColumnInfo(defaultValue = "0") val outboundCount: Int = 0,
+    /** Création de cette session (rotation après 7 jours). */
+    val outboundAt: Long? = null
+)
+
+/** Session Megolm entrante d'un membre, sérialisée et chiffrée par le noyau. */
+@Entity(tableName = "group_sessions", primaryKeys = ["groupId", "sessionId"])
+class GroupSessionEntity(
+    val groupId: String,
+    val sessionId: String,
+    val rank: Int,
+    val pickle: ByteArray,
+    val at: Long
 )
 
 /** Membre d'un groupe, présent ou parti. Le rang n'est jamais réattribué. */

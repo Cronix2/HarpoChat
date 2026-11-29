@@ -118,7 +118,8 @@ class ChatRepository(
         time = time,
         isMine = sender == SENDER_ME,
         status = MessageStatus.fromCode(status),
-        expiresAt = expiresAt
+        expiresAt = expiresAt,
+        sender = sender
     )
 
     companion object {

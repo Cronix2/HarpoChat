@@ -187,8 +187,15 @@ Ce que la réplique apprend avec E25 : le nombre d'abonnés distincts d'une boî
    - **Vérifié** :
      - tests JVM : messages de contrôle, noms générés, et parcours complet sur trois téléphones simulés (entrée, générations, exclusion, dissolution, 30 membres au plus, générations rejouées ou sans moi ignorées) ;
      - essai sur émulateur à travers le mesh harpo : migration v4 vers v5 sans perte, création, invitation, entrée, fiche vue des deux côtés, exclusion.
-   - **En attendant G2**, l'entrée « Nouveau groupe » n'apparaît que dans les builds debug. Une invitation reçue reste utilisable dans la release.
-2. **G2, avec le noyau** : boîte partagée, Megolm, `SESSION` et `MSG`, envoi et réception, arrière-plan.
+2. **G2, avec le noyau v0.3.0** (fait) : boîte partagée, Megolm, `SESSION` et `MSG`, envoi et réception, arrière-plan. L'entrée « Nouveau groupe » est disponible en release.
+   - **Dérivations** (sel = identifiant du groupe) : boîte `hkdf(G, "calc-grp-box-v1")`, enveloppe `hkdf(G, "calc-grp-env-v1")`. Le jeton d'abonné vaut `hkdf(graine de signature, sel = boîte, "calc-grp-sub-v1")`, 16 o : il est stable pour une boîte et sans lien d'une boîte à l'autre.
+   - **Rejeu** : Megolm redéchiffre un message déjà vu. Chaque couple (session, index) traité est noté dans `seen_blobs`. Un message éphémère détruit puis rejoué ne revient donc pas.
+   - **Désordre** : un message arrivé avant la clé de son auteur attend en mémoire (200 au plus), puis s'affiche dès la clé reçue.
+   - **Taille** : un texte de groupe est limité comme pour un contact, à 1 159 o. Le surcoût Megolm vaut 82 o plus le bourrage, et le blob fait au plus 1 400 o.
+   - **Relève** : jamais d'ACK. Un FETCH reprend après le dernier blob lu, par boîte, époque et réplique (E26). Un PUSH arrive à chaque membre grâce à son jeton (E25), l'auteur compris : son écho est ignoré.
+   - **Vérifié** :
+     - 7 tests sur appareil avec le vrai noyau : conversation à trois, message avant la clé, rejeu, membre retiré ignoré, écho ignoré, rotation après 100 messages, taille maximale ;
+     - essai à travers le mesh harpo : échange dans les deux sens, auteurs affichés sous le nom de contact ; app verrouillée, PUSH 5 s après l'envoi, messages affichés au déverrouillage.
 3. **G3** : reconnaissance des contacts, mentions, départ, exclusion, rotation.
 
 ## Cas limites
