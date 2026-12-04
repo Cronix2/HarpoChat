@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -57,7 +58,7 @@ data class PhotoUi(
 
 /** Contenu photo d'une bulle : image ou cadre « à télécharger », avec l'état du transfert. */
 @Composable
-internal fun PhotoContent(id: String, photo: PhotoUi, isMine: Boolean, load: suspend (String) -> ByteArray?, onTap: () -> Unit) {
+internal fun PhotoContent(id: String, photo: PhotoUi, isMine: Boolean, load: suspend (String) -> ByteArray?, onLongPress: (() -> Unit)?, onTap: () -> Unit) {
     val ratio = if (photo.width > 0 && photo.height > 0) (photo.width.toFloat() / photo.height).coerceIn(0.6f, 1.8f) else 4f / 3f
     val image by produceState<ImageBitmap?>(null, id, photo.hasData) {
         value = if (photo.hasData) withContext(Dispatchers.IO) { load(id)?.let { decode(it, BUBBLE_SIDE) } } else null
@@ -65,7 +66,10 @@ internal fun PhotoContent(id: String, photo: PhotoUi, isMine: Boolean, load: sus
     Box(
         Modifier.width(240.dp).aspectRatio(ratio).clip(RoundedCornerShape(14.dp))
             .background(if (isMine) Palette.MintPanel else Palette.SurfaceHigh)
-            .bouncyClickable(role = Role.Button, onClick = onTap),
+            .then(
+                if (onLongPress != null) Modifier.combinedClickable(role = Role.Button, onClick = onTap, onLongClick = onLongPress)
+                else Modifier.bouncyClickable(role = Role.Button, onClick = onTap)
+            ),
         contentAlignment = Alignment.Center
     ) {
         image?.let { Image(it, "Photo", Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }

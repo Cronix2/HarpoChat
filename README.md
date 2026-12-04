@@ -81,6 +81,8 @@ The name **HarpoChat** pays homage to **Harpocrates**, the Greco‑Roman god of 
 - **Anonymised photos** – faces are detected on the phone (YuNet run by LiteRT, no network call) and masked by default; tap a face to keep it, paint over anything else with a finger. The mask is opaque noise burnt into a new image, and the photo is re-encoded without any metadata (no GPS, no device). Photos come from the gallery picker or the in-app camera, which captures in memory: nothing is written to the gallery or to storage. They travel as encrypted 32 KB chunks in a one-off mailbox, padded to a fixed size (256 KB or 1 MB); the key goes in the end-to-end encrypted message only once every chunk is confirmed on the mesh. The recipient downloads on demand; received photos live in the encrypted database and disappear with their message.
 - **Background reception** – optional disguised foreground service; messages wait in a sealed drop box until you unlock.
 - **Ephemeral messages** – per-conversation lifetime (1 h, 24 h, 7 days); expired messages are securely deleted.
+- **Delete for everyone** – long-press one of your messages to remove it on every phone, without a trace (only your own messages; anything can be deleted on your phone only).
+- **Screenshot report** – screenshots and recordings stay blocked, and an attempt is reported to the other side (« Bob a tenté une capture d'écran »), on Android 14+ for screenshots and Android 15+ for recordings.
 - **« Silence » design** – ink black with a single mint accent, embedded fonts, vector icons only, spring-based motion. See [`docs/design/2026-11-27-silence-design.md`](docs/design/2026-11-27-silence-design.md).
 - **Nothing leaves the device** – no cloud backup, no device-to-device transfer.
 - **Tested and automated** – unit tests, on-device tests with the real core, and GitHub Actions: build, tests and lint on every PR, signed APK published on every merge into `main`.
@@ -170,13 +172,11 @@ The debug APK will be generated in `app/build/outputs/apk/debug/`.
 
 ## Project Roadmap
 
-Done: calculator façade and codes, consent-only contacts, Olm encryption, multi-hop mesh, background reception, pseudonymous groups (membership, Megolm messages, contact recognition, mentions), anonymised photos (face detection, masks, in-app camera, encrypted chunked transfer, to contacts and groups).
+Done: calculator façade and codes, consent-only contacts, Olm encryption, multi-hop mesh, background reception, pseudonymous groups (membership, Megolm messages, contact recognition, mentions), anonymised photos (face detection, masks, in-app camera, encrypted chunked transfer, to contacts and groups), delete for everyone, screenshot report.
 
 Next:
 
 - **Anonymised voice and video** – voice messages with a transformed voice, then video with faces and voices masked.
-- **Delete for both** – remove a message on both phones.
-- **Screenshot report** – tell the contact when a screenshot or recording of the conversation is attempted.
 - **Broadcast lists** – one sender, recipients who do not see each other.
 
 ---

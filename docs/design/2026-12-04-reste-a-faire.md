@@ -41,8 +41,7 @@
 
 ### 2. Suppression et captures
 
-- **Suppression d'un message** chez les deux interlocuteurs, et dans un groupe.
-- **Signalement des captures** au contact : les captures sont déjà bloquées. Android 14 permet en plus de détecter une tentative, pour la signaler à l'autre.
+Fait (note `2026-12-04-suppression-captures-design.md`) : suppression de ses propres messages chez tous, et signalement des tentatives de capture (Android 14+) et d'enregistrement (Android 15+).
 
 ### 3. Contacts
 
