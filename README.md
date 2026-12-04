@@ -78,7 +78,7 @@ The name **HarpoChat** pays homage to **Harpocrates**, the Greco‑Roman god of 
 - **End-to-end encryption** – an Olm double ratchet per contact (vodozemac, in the shared Rust core), inside a fixed-size envelope.
 - **Zero-knowledge mesh** – messages cross several volunteer nodes (Sphinx packets, Poisson cover traffic, loops), to mailboxes that keep nothing beyond 7 days. Delivery receipts, persistent outbox.
 - **Pseudonymous groups** – up to 30 members, one admin. Members see how many they are, not who: unknown members appear under a generated name, contacts under the name you gave them. Mentions are rendered with each phone's own names. One shared mailbox per group with Megolm, so a message is sent once whatever the size.
-- **Anonymised photos** – faces are detected on the phone (YuNet run by LiteRT, no network call) and masked by default; tap a face to keep it, paint over anything else with a finger. The mask is opaque noise burnt into a new image, and the photo is re-encoded without any metadata (no GPS, no device). Photos come from the gallery picker or the in-app camera, which captures in memory: nothing is written to the gallery or to storage.
+- **Anonymised photos** – faces are detected on the phone (YuNet run by LiteRT, no network call) and masked by default; tap a face to keep it, paint over anything else with a finger. The mask is opaque noise burnt into a new image, and the photo is re-encoded without any metadata (no GPS, no device). Photos come from the gallery picker or the in-app camera, which captures in memory: nothing is written to the gallery or to storage. They travel as encrypted 32 KB chunks in a one-off mailbox, padded to a fixed size (256 KB or 1 MB); the key goes in the end-to-end encrypted message only once every chunk is confirmed on the mesh. The recipient downloads on demand; received photos live in the encrypted database and disappear with their message.
 - **Background reception** – optional disguised foreground service; messages wait in a sealed drop box until you unlock.
 - **Ephemeral messages** – per-conversation lifetime (1 h, 24 h, 7 days); expired messages are securely deleted.
 - **« Silence » design** – ink black with a single mint accent, embedded fonts, vector icons only, spring-based motion. See [`docs/design/2026-11-27-silence-design.md`](docs/design/2026-11-27-silence-design.md).
@@ -170,11 +170,10 @@ The debug APK will be generated in `app/build/outputs/apk/debug/`.
 
 ## Project Roadmap
 
-Done: calculator façade and codes, consent-only contacts, Olm encryption, multi-hop mesh, background reception, pseudonymous groups (membership, Megolm messages, contact recognition, mentions), anonymised photo editor (face detection, masks, in-app camera).
+Done: calculator façade and codes, consent-only contacts, Olm encryption, multi-hop mesh, background reception, pseudonymous groups (membership, Megolm messages, contact recognition, mentions), anonymised photos (face detection, masks, in-app camera, encrypted chunked transfer, to contacts and groups).
 
 Next:
 
-- **Sending photos** – attachments travel as encrypted chunks in an ephemeral mailbox (shared core v0.4 and server ready).
 - **Anonymised voice and video** – voice messages with a transformed voice, then video with faces and voices masked.
 - **Delete for both** – remove a message on both phones.
 - **Screenshot report** – tell the contact when a screenshot or recording of the conversation is attempted.

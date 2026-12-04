@@ -112,4 +112,7 @@ Si l'app se verrouille pendant un dépôt, la photo passe en échec à la sessio
 - **Tests sur appareil** :
   - vecteurs `attachment-v1.json` du noyau ;
   - envoi et réception complets entre deux bases, par un transport factice : contact, groupe, morceau manquant redéposé, morceau modifié refusé.
-- **Essai réel** : une photo envoyée entre les deux apps de l'émulateur, à travers le mesh du Pi.
+- **Essai réel**, fait le 2026-12-04 : photo de 339 Ko envoyée entre les deux apps de l'émulateur, à travers le mesh du Pi.
+  - **Envoi** : environ 18 s, dont 66 PUT LARGE (33 morceaux × 2 répliques) et une vérification qui retrouve les 33 morceaux en un ou deux lots.
+  - **Message** : il part juste après ; l'accusé de réception revient.
+  - **Destinataire** : la photo s'ouvre et s'affiche, masques compris.

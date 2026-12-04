@@ -16,16 +16,18 @@
   - reconnaissance des contacts, mentions, départ, réglages de l'administrateur.
 - **Livraison** : APK signé publié à chaque fusion dans `main`, README à jour.
 - **Ressenti** : animations sur ressorts (écrans, listes, bulles, boutons).
-- **Photos anonymisées, éditeur (P1)** : détection des visages sur le téléphone, masques d'office, pinceau, caméra intégrée et galerie, image réencodée sans métadonnées.
+- **Photos anonymisées (P1 et P2)** : détection des visages sur le téléphone, masques d'office, pinceau, caméra intégrée et galerie, image réencodée sans métadonnées ; envoi par morceaux chiffrés dans une boîte éphémère, à un contact ou à un groupe, téléchargement à la demande.
 
 ## À faire
 
 ### 1. Médias anonymisés (le plus marquant pour le jury)
 
-- **Photos** : l'éditeur est fait (P1). Reste l'envoi (P2), ci-dessous.
 - **Audio** : voix transformée, impossible à reconnaître.
 - **Vidéo**, plus tard : visages et voix masqués.
-- **Transport des pièces jointes (P2)** : décidé le 2026-12-04 (« atténuer »). Le noyau v0.4 et le serveur (E27) sont prêts depuis le 2026-12-04.
+- **Photos, points restants** :
+  - aperçu de la caméra à vérifier sur un vrai téléphone (noir sur l'émulateur) ;
+  - APK limité à arm64 (environ 21 Mo au lieu de 42,6 Mo), à publier en plus si souhaité.
+- **Transport des pièces jointes** : fait (P2), décision du 2026-12-04 (« atténuer »).
   - Morceaux de 32 Ko (paquets LARGE) déposés dans une boîte éphémère.
   - Chiffrement par morceaux fourni par le noyau (`attachmentSeal` et `attachmentOpen`).
   - Côté serveur, un seul ajout : E27, des réponses FETCH en LARGE.
