@@ -88,6 +88,67 @@ object GroupEnvelope {
         SessionRecord(rank, key)
     }.getOrNull()
 
+    // ---------------------------------------------------------------- RECOG
+
+    const val RECOG = 3
+    const val LEAVE = 4
+    const val RECOG_SLOTS = 64
+    const val TAG_BYTES = 8
+    private val RECOG_LABEL = "calc-grp-recog-v1".toByteArray()
+    private val LEAVE_LABEL = "calc-grp-leave-v1".toByteArray()
+
+    /**
+     * Code de reconnaissance d'un contact dans le groupe [groupId]. Je publie celui de ma clé
+     * d'envoi vers ce contact ; il le retrouve avec sa clé de réception (la même). Les deux sens
+     * donnent des codes différents : un tiers ne peut pas rapprocher deux membres qui se connaissent.
+     */
+    fun recogTag(directionKey: ByteArray, groupId: ByteArray): ByteArray =
+        Crypto.hmacSha256(Crypto.hkdf(directionKey, ByteArray(0), "calc-recog-v1"), groupId).copyOf(TAG_BYTES)
+
+    /**
+     * `rang ‖ 64 codes ‖ signature` : mes codes (les [RECOG_SLOTS] premiers), complétés par de
+     * l'aléa et mélangés, pour que ni leur nombre ni leur ordre ne se voient.
+     */
+    fun recogContent(groupId: ByteArray, generation: Int, rank: Int, tags: List<ByteArray>, signingSeed: ByteArray): ByteArray {
+        require(rank in 0..255 && tags.all { it.size == TAG_BYTES })
+        val slots = (tags.take(RECOG_SLOTS) + List(maxOf(0, RECOG_SLOTS - tags.size)) { Crypto.random(TAG_BYTES) })
+            .shuffled(Crypto.rng)
+        val body = slots.fold(ByteArray(0)) { acc, t -> acc + t }
+        val sig = Crypto.ed25519Sign(signingSeed, RECOG_LABEL + groupId + int(generation) + byteArrayOf(rank.toByte()) + body)
+        return byteArrayOf(rank.toByte()) + body + sig
+    }
+
+    /** Rang et codes vérifiés, ou null : format faux, rang inconnu ou signature fausse. */
+    fun openRecog(groupId: ByteArray, generation: Int, content: ByteArray, keyOf: (Int) -> ByteArray?): Pair<Int, List<ByteArray>>? {
+        if (content.size != 1 + RECOG_SLOTS * TAG_BYTES + SIG) return null
+        val rank = content[0].toInt() and 0xff
+        val body = content.copyOfRange(1, 1 + RECOG_SLOTS * TAG_BYTES)
+        val sig = content.copyOfRange(content.size - SIG, content.size)
+        val pub = keyOf(rank) ?: return null
+        if (!Crypto.ed25519Verify(pub, RECOG_LABEL + groupId + int(generation) + byteArrayOf(rank.toByte()) + body, sig)) return null
+        return rank to List(RECOG_SLOTS) { body.copyOfRange(it * TAG_BYTES, (it + 1) * TAG_BYTES) }
+    }
+
+    // ---------------------------------------------------------------- LEAVE
+
+    /** Départ volontaire : `rang ‖ signature`. */
+    fun leaveContent(groupId: ByteArray, generation: Int, rank: Int, signingSeed: ByteArray): ByteArray {
+        require(rank in 0..255)
+        val r = byteArrayOf(rank.toByte())
+        return r + Crypto.ed25519Sign(signingSeed, LEAVE_LABEL + groupId + int(generation) + r)
+    }
+
+    /** Rang du membre qui part, ou null si la signature n'est pas la sienne. */
+    fun openLeave(groupId: ByteArray, generation: Int, content: ByteArray, keyOf: (Int) -> ByteArray?): Int? {
+        if (content.size != 1 + SIG) return null
+        val r = content.copyOfRange(0, 1)
+        val rank = r[0].toInt() and 0xff
+        val pub = keyOf(rank) ?: return null
+        return if (Crypto.ed25519Verify(pub, LEAVE_LABEL + groupId + int(generation) + r, content.copyOfRange(1, content.size))) rank else null
+    }
+
+    private fun int(v: Int): ByteArray = ByteBuffer.allocate(4).putInt(v).array()
+
     // ---------------------------------------------------------------- MSG
 
     fun msgContent(rank: Int, megolm: ByteArray): ByteArray {
