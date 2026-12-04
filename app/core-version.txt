@@ -1,3 +1,3 @@
-tag: v0.3.0
-release: harpochat v0.3.0
-sha256: 9f4b3e154c9c29654b14a46e88ffcadbe2cb3585918a0762be02d649c8a4bb2a
+tag: v0.4.1
+release: harpochat v0.4.1
+sha256: acc981e40e8ae686ea7247355c979c04660464dee8bcf3e2d38c62969644ab22
