@@ -174,3 +174,38 @@ interface GroupDao {
     @Query("UPDATE `groups` SET outboundSession = :pickle, outboundCount = :count, outboundAt = :at WHERE id = :groupId")
     suspend fun saveOutbound(groupId: String, pickle: ByteArray?, count: Int, at: Long?)
 }
+
+@Dao
+interface AttachmentDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(a: AttachmentEntity)
+
+    @Query("SELECT * FROM attachments WHERE messageId = :messageId")
+    suspend fun get(messageId: String): AttachmentEntity?
+
+    @Query("SELECT data FROM attachments WHERE messageId = :messageId")
+    suspend fun data(messageId: String): ByteArray?
+
+    @Query("SELECT messageId, state, bucket, length, width, height FROM attachments WHERE threadId = :threadId")
+    fun metaForThreadFlow(threadId: String): Flow<List<AttachmentMeta>>
+
+    @Query("SELECT messageId, state, bucket, length, width, height FROM attachments WHERE threadId = :threadId")
+    suspend fun metaForThread(threadId: String): List<AttachmentMeta>
+
+    @Query("SELECT messageId, state, bucket, length, width, height FROM attachments WHERE state = :state")
+    suspend fun inState(state: Int): List<AttachmentMeta>
+
+    @Query("UPDATE attachments SET state = :state, updatedAt = :at WHERE messageId = :messageId")
+    suspend fun setState(messageId: String, state: Int, at: Long)
+
+    @Query("UPDATE attachments SET data = :data, state = :state, updatedAt = :at WHERE messageId = :messageId")
+    suspend fun setData(messageId: String, data: ByteArray, state: Int, at: Long)
+
+    /** Nouvelle boîte et nouvelle clé pour un nouvel essai d'envoi. */
+    @Query("UPDATE attachments SET secret = :secret, epoch = :epoch, `key` = :key, bucket = :bucket, state = :state, updatedAt = :at WHERE messageId = :messageId")
+    suspend fun reseal(messageId: String, secret: ByteArray, epoch: Long, key: ByteArray, bucket: Int, state: Int, at: Long)
+
+    /** Photos dont le message n'existe plus (message éphémère expiré) : effacées (secure_delete). */
+    @Query("DELETE FROM attachments WHERE messageId NOT IN (SELECT id FROM messages)")
+    suspend fun purgeOrphans(): Int
+}

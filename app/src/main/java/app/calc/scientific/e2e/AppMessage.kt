@@ -41,6 +41,34 @@ sealed class AppMessage {
     /** L'administrateur a dissous le groupe. */
     class GroupDissolved(val groupId: ByteArray) : AppMessage()
 
+    /**
+     * Photo (note 2026-12-04-envoi-photos-design.md) : ses morceaux attendent dans la boîte
+     * éphémère dérivée de [secret] et [epoch], chiffrés avec [key]. [length] et les dimensions
+     * servent à l'affichage avant téléchargement.
+     */
+    class Photo(
+        val id: ByteArray,
+        val sentAt: Long,
+        val ttlSeconds: Long,
+        val secret: ByteArray,
+        val epoch: Long,
+        val key: ByteArray,
+        val bucket: Int,
+        val length: Int,
+        val width: Int,
+        val height: Int
+    ) : AppMessage() {
+        companion object {
+            const val BUCKET_256K = 0
+            const val BUCKET_1M = 1
+            /** Capacité de chaque palier admis pour une photo (le palier de 4 Mio ne l'est pas). */
+            val CAPACITY = intArrayOf(256 * 1024, 1024 * 1024)
+
+            /** Plus petit palier qui contient [length] octets, ou null au-delà de 1 Mio. */
+            fun bucketFor(length: Int): Int? = CAPACITY.indexOfFirst { length <= it }.takeIf { it >= 0 }
+        }
+    }
+
     companion object {
         private const val VERSION: Byte = 1
         private const val TEXT: Byte = 1
@@ -51,6 +79,8 @@ sealed class AppMessage {
         private const val GROUP_GEN: Byte = 6
         private const val GROUP_REMOVED: Byte = 7
         private const val GROUP_DISSOLVED: Byte = 8
+        private const val PHOTO: Byte = 9
+        private const val PHOTO_SIZE = 2 + 16 + 8 + 4 + 32 + 4 + 32 + 1 + 4 + 2 + 2
         const val GROUP_ID_BYTES = 16
         const val GROUP_NAME_MAX_BYTES = 48
         const val GROUP_MAX_MEMBERS = 30
@@ -100,6 +130,14 @@ sealed class AppMessage {
             }
             is GroupRemoved -> head(GROUP_REMOVED, m.groupId, 0).array()
             is GroupDissolved -> head(GROUP_DISSOLVED, m.groupId, 0).array()
+            is Photo -> {
+                require(m.id.size == ID_BYTES && m.secret.size == KEY_BYTES && m.key.size == KEY_BYTES)
+                require(m.bucket in 0..255 && m.length >= 0)
+                require(m.width in 0..0xffff && m.height in 0..0xffff)
+                ByteBuffer.allocate(PHOTO_SIZE).put(VERSION).put(PHOTO).put(m.id).putLong(m.sentAt).putInt(m.ttlSeconds.toInt())
+                    .put(m.secret).putInt(m.epoch.toInt()).put(m.key).put(m.bucket.toByte()).putInt(m.length)
+                    .putShort(m.width.toShort()).putShort(m.height.toShort()).array()
+            }
         }
 
         private fun head(type: Byte, groupId: ByteArray, rest: Int): ByteBuffer {
@@ -145,6 +183,21 @@ sealed class AppMessage {
                 }
                 GROUP_REMOVED -> GroupRemoved(bytes(buf, GROUP_ID_BYTES))
                 GROUP_DISSOLVED -> GroupDissolved(bytes(buf, GROUP_ID_BYTES))
+                PHOTO -> {
+                    val id = bytes(buf, ID_BYTES)
+                    val sentAt = buf.long
+                    val ttl = buf.int.toLong() and 0xffffffffL
+                    val secret = bytes(buf, KEY_BYTES)
+                    val epoch = buf.int.toLong() and 0xffffffffL
+                    val key = bytes(buf, KEY_BYTES)
+                    val bucket = buf.get().toInt() and 0xff
+                    val length = buf.int
+                    val w = buf.short.toInt() and 0xffff
+                    val h = buf.short.toInt() and 0xffff
+                    // Seuls les paliers d'une photo, et une taille qui tient dans le sien.
+                    if (bucket !in Photo.CAPACITY.indices || length !in 1..Photo.CAPACITY[bucket]) return null
+                    Photo(id, sentAt, ttl, secret, epoch, key, bucket, length, w, h)
+                }
                 else -> null
             }
         }.getOrNull()

@@ -14,9 +14,10 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         ThreadEntity::class, MessageEntity::class, KvEntity::class,
         InviteEntity::class, OutRequestEntity::class, InRequestEntity::class, PeerEntity::class, OutboxEntity::class,
         OlmAccountEntity::class, SeenBlobEntity::class,
-        GroupEntity::class, GroupMemberEntity::class, GroupInviteEntity::class, GroupSessionEntity::class
+        GroupEntity::class, GroupMemberEntity::class, GroupInviteEntity::class, GroupSessionEntity::class,
+        AttachmentEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -27,6 +28,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun outboxDao(): OutboxDao
     abstract fun olmDao(): OlmDao
     abstract fun groupDao(): GroupDao
+    abstract fun attachmentDao(): AttachmentDao
 
     companion object {
         /** Nom de fichier neutre. */
@@ -82,6 +84,13 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** v7 : photos (pièces jointes). */
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `attachments` (`messageId` TEXT NOT NULL, `threadId` TEXT NOT NULL, `secret` BLOB NOT NULL, `epoch` INTEGER NOT NULL, `key` BLOB NOT NULL, `bucket` INTEGER NOT NULL, `length` INTEGER NOT NULL, `width` INTEGER NOT NULL, `height` INTEGER NOT NULL, `state` INTEGER NOT NULL, `data` BLOB, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`messageId`))")
+            }
+        }
+
         /**
          * Ouvre la base chiffrée avec [key] (32 octets issus du coffre).
          * Appelé uniquement au déverrouillage ; la base est fermée au verrouillage.
@@ -99,7 +108,7 @@ abstract class AppDatabase : RoomDatabase() {
                         db.query("PRAGMA secure_delete = ON").use { it.moveToFirst() }
                     }
                 })
-                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                 .fallbackToDestructiveMigration(dropAllTables = true)
                 .build()
         }
