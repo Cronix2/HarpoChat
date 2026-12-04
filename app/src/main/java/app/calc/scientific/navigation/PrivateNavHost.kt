@@ -23,6 +23,7 @@ import app.calc.scientific.security.AppLock
 import app.calc.scientific.security.Session
 import app.calc.scientific.settings.ChangeCodesScreen
 import app.calc.scientific.settings.SettingsScreen
+import app.calc.scientific.ui.Motion
 
 private object Routes {
     const val CONVERSATIONS = "conversations"
@@ -49,10 +50,11 @@ fun PrivateNavHost(session: Session, appLock: AppLock) {
     NavHost(
         navController = nav,
         startDestination = Routes.CONVERSATIONS,
-        enterTransition = { slideInHorizontally(tween(260)) { it / 5 } + fadeIn(tween(260)) },
-        exitTransition = { fadeOut(tween(180)) },
-        popEnterTransition = { fadeIn(tween(220)) },
-        popExitTransition = { slideOutHorizontally(tween(220)) { it / 5 } + fadeOut(tween(220)) }
+        // Ressorts plutôt que durées fixes : l'écran arrive, dépasse à peine et se pose.
+        enterTransition = { slideInHorizontally(Motion.screen) { it / 4 } + fadeIn(tween(220)) },
+        exitTransition = { slideOutHorizontally(Motion.screen) { -it / 12 } + fadeOut(tween(200)) },
+        popEnterTransition = { slideInHorizontally(Motion.screen) { -it / 12 } + fadeIn(tween(220)) },
+        popExitTransition = { slideOutHorizontally(Motion.screen) { it / 4 } + fadeOut(tween(200)) }
     ) {
         composable(Routes.CONVERSATIONS) {
             // Retour depuis la racine = on referme l'espace privé (retour à la calculatrice).

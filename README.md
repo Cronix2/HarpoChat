@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-    <em><code>❯ Discreet end‑to‑end encrypted chat disguised as a full‑featured scientific calculator</code></em>
+    <em>Discreet end‑to‑end encrypted chat disguised as a full‑featured scientific calculator</em>
 </p>
 
 <p align="center">
@@ -28,30 +28,31 @@
     <img src="https://img.shields.io/badge/Coroutines-00599C.svg?style=flat&logo=kotlin&logoColor=white" alt="Coroutines">
     <img src="https://img.shields.io/badge/Room-007ACC.svg?style=flat&logo=sqlite&logoColor=white" alt="Room">
     <img src="https://img.shields.io/badge/SQLCipher-5B4E51.svg?style=flat&logo=sqlite&logoColor=white" alt="SQLCipher">
-    <img src="https://img.shields.io/badge/Signal&nbsp;Protocol-000000.svg?style=flat&logo=signal&logoColor=white" alt="Signal Protocol">
+    <img src="https://img.shields.io/badge/Olm%20%2F%20Megolm-000000.svg?style=flat" alt="Olm / Megolm">
+    <img src="https://img.shields.io/badge/Rust%20core-000000.svg?style=flat&logo=rust&logoColor=white" alt="Rust core">
 </p>
 
 ---
 
-## 🔗 Table of Contents
+## Table of Contents
 
-- [🔗 Table of Contents](#-table-of-contents)
-- [📍 Overview](#-overview)
-- [🧙 Name Origin](#-name-origin)
-- [👾 Features](#-features)
-- [📁 Project Structure](#-project-structure)
-- [🚀 Getting Started](#-getting-started)
-  - [☑️ Prerequisites](#️-prerequisites)
-  - [⚙️ Installation](#️-installation)
-  - [🤖 Usage](#-usage)
-- [🧪 Future Testing](#-future-testing)
-- [📌 Project Roadmap](#-project-roadmap)
-- [🔰 Contributing](#-contributing)
-- [🎗 License](#-license)
+- [Overview](#overview)
+- [Name Origin](#name-origin)
+- [Features](#features)
+- [Project Structure](#project-structure)
+- [Getting Started](#getting-started)
+  - [Prerequisites](#prerequisites)
+  - [Download](#download)
+  - [Installation](#installation)
+  - [Usage](#usage)
+- [Testing](#testing)
+- [Project Roadmap](#project-roadmap)
+- [Contributing](#contributing)
+- [License](#license)
 
 ---
 
-## 📍 Overview
+## Overview
 
 **HarpoChat** is an Android application that hides an encrypted messenger behind a **fully working scientific calculator**. The app installs as *Calculator*, opens as a calculator, and only reveals the private space when the user types their secret code and **long-presses `=`**. A second, *duress* code silently and irreversibly wipes everything.
 
@@ -61,28 +62,31 @@ Networking (a zero-knowledge relay mesh) is developed in the separate `HarpoChat
 
 ---
 
-## 🧙 Name Origin
+## Name Origin
 
 The name **HarpoChat** pays homage to **Harpocrates**, the Greco‑Roman god of silence and secrets.  Greeks and Romans interpreted statues of the Egyptian child‑god **Horus** holding a finger to his lips as a gesture of secrecy.  This misunderstanding transformed Harpocrates into a deity representing confidentiality and discreet communication.  Naming the project after Harpocrates underscores its focus on keeping conversations hidden and private.
 
 ---
 
-## 👾 Features
+## Features
 
-- 🎨 **« Silence » design** – ink black with a single mint accent, Manrope and Inter fonts embedded in the APK (no request to Google Fonts), vector stroke icons only, a circular reveal from the `=` key on unlock. See [`docs/design/2026-11-27-silence-design.md`](docs/design/2026-11-27-silence-design.md).
-- ⏳ **Ephemeral messages** – per-conversation lifetime (1 h, 24 h, 7 days); expired messages are securely deleted.
-- 🧮 **Credible façade** – complete scientific calculator (memory keys, trigonometry, powers, roots, factorial, scientific notation), generic calculator icon, neutral package id (`app.calc.scientific`), no camera permission.
-- 🔐 **Hardware-bound encryption** – database key = AES-GCM-wrapped, unwrapped only with `HMAC_Keystore(PBKDF2(code))`. No hash of the secret code is ever stored; every guess must go through the phone's secure hardware.
-- 🧨 **Silent duress wipe** – crypto-shredding (Keystore key destroyed) + database, preferences and caches deleted. Discreet confirmation: double vibration, display reset to `0`, no text.
-- 🔒 **Automatic lock** – the private space closes (database closed, key zeroed) as soon as the app leaves the screen.
-- 🙈 **Screen protection** – screenshots and screen recording blocked while unlocked, no thumbnail in Recents, incognito keyboard (no personalised learning) in sensitive fields.
-- 🤝 **Consent-only contacts** – signed, expiring QR invitations scanned by the system scanner (the app never touches the camera), with a verification code to compare.
-- 🚫 **Nothing leaves the device** – cloud backup and device-to-device transfer excluded.
-- ✅ **Tested & automated** – unit tests (calculator engine, key vault, PIN policy, invitations) and GitHub Actions: build + tests + lint on every PR, signed APK published on every `v*` tag.
+- **Credible façade** – complete scientific calculator (memory keys, trigonometry, powers, roots, factorial, scientific notation), generic calculator icon, neutral package id (`app.calc.scientific`), no camera permission.
+- **Hardware-bound encryption** – the database key (SQLCipher) is unwrapped only with `HMAC_Keystore(PBKDF2(code))`. No hash of the secret code is ever stored; every guess must go through the phone's secure hardware.
+- **Silent duress wipe** – crypto-shredding (Keystore key destroyed), database, preferences and caches deleted. Discreet confirmation: double vibration, display reset to `0`, no text.
+- **Automatic lock and screen protection** – the private space closes as soon as the app leaves the screen; screenshots, recording and Recents thumbnails are blocked; the keyboard does not learn.
+- **Consent-only contacts** – QR in person or an invite sent through another messenger, with a 6-digit check code. A new contact gets a generated name (« Loutre placide ») that you rename as you like: nobody chooses the name they appear under on your phone.
+- **End-to-end encryption** – an Olm double ratchet per contact (vodozemac, in the shared Rust core), inside a fixed-size envelope.
+- **Zero-knowledge mesh** – messages cross several volunteer nodes (Sphinx packets, Poisson cover traffic, loops), to mailboxes that keep nothing beyond 7 days. Delivery receipts, persistent outbox.
+- **Pseudonymous groups** – up to 30 members, one admin. Members see how many they are, not who: unknown members appear under a generated name, contacts under the name you gave them. Mentions are rendered with each phone's own names. One shared mailbox per group with Megolm, so a message is sent once whatever the size.
+- **Background reception** – optional disguised foreground service; messages wait in a sealed drop box until you unlock.
+- **Ephemeral messages** – per-conversation lifetime (1 h, 24 h, 7 days); expired messages are securely deleted.
+- **« Silence » design** – ink black with a single mint accent, embedded fonts, vector icons only, spring-based motion. See [`docs/design/2026-11-27-silence-design.md`](docs/design/2026-11-27-silence-design.md).
+- **Nothing leaves the device** – no cloud backup, no device-to-device transfer.
+- **Tested and automated** – unit tests, on-device tests with the real core, and GitHub Actions: build, tests and lint on every PR, signed APK published on every merge into `main`.
 
 ---
 
-## 📁 Project Structure
+## Project Structure
 
 ```text
 app/src/main/java/app/calc/scientific/   # neutral package name (same as the applicationId)
@@ -93,7 +97,7 @@ app/src/main/java/app/calc/scientific/   # neutral package name (same as the app
 ├── data/                  # Room + SQLCipher database, repository
 ├── setup/                 # First-launch screen (choose both codes)
 ├── messaging/             # Conversations, chat, add contact, PostOffice (mail routing)
-├── settings/              # Display name, change codes, security status
+├── settings/              # Change codes, background reception, security status
 ├── navigation/            # Private-space navigation graph
 ├── e2e/                   # Pairing protocol, end-to-end encryption, message format
 ├── net/                   # Mesh link: trust roots, TLS + Noise link, cover traffic, loops
@@ -107,18 +111,18 @@ docs/
 
 ---
 
-## 🚀 Getting Started
+## Getting Started
 
-### ☑️ Prerequisites
+### Prerequisites
 
 To build and run **HarpoChat** you will need:
 
 - **JDK 17** – the project targets Java 17.
 - **Android Studio Hedgehog** or later, or the command‑line **Gradle** wrapper.
 - **Android SDK** – `compileSdk` is 36 and `minSdk` is 28 (Android 9).
-- A device or emulator running **Android 8.0 (API 26)** or higher.
+- A device or emulator running **Android 9 (API 28)** or higher.
 
-### 📲 Download
+### Download
 
 Every merge into `main` publishes a new signed APK in the [GitHub Releases](https://github.com/Cronix2/HarpoChat/releases) (`calculator-v1.0.N.apk`), with its SHA-256 checksum. Check it before installing:
 
@@ -128,7 +132,7 @@ sha256sum -c calculator-v1.0.N.apk.sha256
 
 The app is distributed outside the Play Store: allow installation from your browser or file manager when Android asks.
 
-### ⚙️ Installation
+### Installation
 
 Clone the repository and build the app:
 
@@ -140,7 +144,7 @@ cd HarpoChat
 
 The debug APK will be generated in `app/build/outputs/apk/debug/`.
 
-### 🤖 Usage
+### Usage
 
 1. **First launch.** Choose a secret code and a wipe code (6–12 digits, different, not trivial). This screen never appears again.
 2. **Everyday use.** The app looks and works like a calculator.
@@ -152,26 +156,30 @@ The debug APK will be generated in `app/build/outputs/apk/debug/`.
 
 ---
 
-## 🧪 Testing
+## Testing
 
 ```sh
-./gradlew :app:testDebugUnitTest   # calculator engine, key vault, PIN policy, invitations
+./gradlew :app:testDebugUnitTest        # calculator, vault, pairing, envelopes, groups, mentions
 ./gradlew :app:lintDebug
+./gradlew :app:connectedDebugAndroidTest  # on a device: Olm and Megolm with the real core
 ```
 
 ---
 
-## 📌 Project Roadmap
+## Project Roadmap
 
-- **True End‑to‑End Encryption:** Integrate the existing `SignalCryptoEngine` with the new database layer so that plaintext messages are never stored; encrypt/decrypt messages on send/receive.
-- **Real Networking:** Replace the network simulator with actual peer‑to‑peer or server‑mediated message exchange.
-- **Conversation Creation & Management:** Add UI and logic to create new threads, manage contacts and group chats.
-- **Secure PIN Configuration:** Provide a settings screen to change the secret and duress PINs and to configure biometric unlock.
-- **Rich Media & Attachments:** Support sending images, files and voice messages.
+Done: calculator façade and codes, consent-only contacts, Olm encryption, multi-hop mesh, background reception, pseudonymous groups (membership, Megolm messages, contact recognition, mentions).
+
+Next:
+
+- **Anonymised media** – photos with faces irreversibly masked, voice messages with a transformed voice, then video. Attachments travel as encrypted chunks in an ephemeral mailbox (design in progress with the server team).
+- **Delete for both** – remove a message on both phones.
+- **Screenshot report** – tell the contact when a screenshot or recording of the conversation is attempted.
+- **Broadcast lists** – one sender, recipients who do not see each other.
 
 ---
 
-## 🔰 Contributing
+## Contributing
 
 Contributions are welcome!  To contribute:
 
@@ -203,10 +211,10 @@ Please follow the existing code style and include tests where relevant.  For maj
 
 ---
 
-## 🎗 License
+## License
 
 This project is licensed under the **MIT License**.  See the [LICENSE](./LICENSE) file for details.
 
 ---
 
-🚀 **Thank you for exploring HarpoChat!**  If this project sparks ideas for privacy‑focused communication or hidden apps, please consider starring the repository and sharing your feedback.
+**Thank you for exploring HarpoChat!**  If this project sparks ideas for privacy‑focused communication or hidden apps, please consider starring the repository and sharing your feedback.

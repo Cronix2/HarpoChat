@@ -49,6 +49,18 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
@@ -135,7 +147,12 @@ fun ChatScreen(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp)
             ) {
                 if (showTrust) item(key = "trust") { TrustLine(verified) }
-                items(messages, key = { it.id }) { m -> Bubble(m, if (m.isMine) null else authorOf?.invoke(m), mentionName) }
+                items(messages, key = { it.id }) { m ->
+                    // Une bulle arrive en fondu et pousse les autres avec un léger ressort.
+                    Box(Modifier.animateItem(Motion.soft(), Motion.soft(IntOffset.VisibilityThreshold), Motion.soft())) {
+                        Bubble(m, if (m.isMine) null else authorOf?.invoke(m), mentionName)
+                    }
+                }
             }
             if (inputNotice != null) {
                 InputNotice(inputNotice)
@@ -145,7 +162,11 @@ fun ChatScreen(
                 val suggestions = if (partial.startsWith("@")) {
                     mentionNames.filter { it.startsWith(partial.drop(1), ignoreCase = true) }.take(5)
                 } else emptyList()
-                if (suggestions.isNotEmpty()) {
+                AnimatedVisibility(
+                    visible = suggestions.isNotEmpty(),
+                    enter = expandVertically(Motion.soft(IntSize.VisibilityThreshold)) + fadeIn(),
+                    exit = shrinkVertically(Motion.soft(IntSize.VisibilityThreshold)) + fadeOut()
+                ) {
                     MentionSuggestions(suggestions) { name ->
                         val text = draft.dropLast(partial.length) + "@$name "
                         field = TextFieldValue(text, TextRange(text.length))
@@ -365,10 +386,16 @@ private fun Composer(draft: TextFieldValue, onDraft: (TextFieldValue) -> Unit, o
                     modifier = Modifier.fillMaxWidth()
                 )
             }
-            if (draft.text.isBlank()) {
-                RoundAction(LineIcons.Mic, "Message vocal", onAttach, filled = true)
-            } else {
-                RoundAction(LineIcons.Send, "Envoyer", onSend, filled = true)
+            // Micro et envoi s'échangent avec un petit rebond au lieu de clignoter.
+            AnimatedContent(
+                targetState = draft.text.isBlank(),
+                transitionSpec = {
+                    (scaleIn(Motion.soft(), initialScale = 0.6f) + fadeIn()) togetherWith (scaleOut(targetScale = 0.6f) + fadeOut())
+                },
+                label = "envoi"
+            ) { empty ->
+                if (empty) RoundAction(LineIcons.Mic, "Message vocal", onAttach, filled = true)
+                else RoundAction(LineIcons.Send, "Envoyer", onSend, filled = true)
             }
         }
     }
@@ -376,9 +403,11 @@ private fun Composer(draft: TextFieldValue, onDraft: (TextFieldValue) -> Unit, o
 
 @Composable
 private fun RoundAction(icon: ImageVector, description: String, onClick: () -> Unit, filled: Boolean = false) {
+    val press = rememberPress()
     IconButton(
         onClick = onClick,
-        modifier = Modifier.size(44.dp).background(if (filled) Palette.Mint else Palette.Surface, CircleShape)
+        interactionSource = press,
+        modifier = Modifier.pressScale(press).size(44.dp).background(if (filled) Palette.Mint else Palette.Surface, CircleShape)
     ) {
         Icon(icon, description, tint = if (filled) Palette.OnMint else Palette.Text, modifier = Modifier.size(20.dp))
     }

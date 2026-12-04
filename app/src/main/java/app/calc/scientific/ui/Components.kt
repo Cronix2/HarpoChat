@@ -67,16 +67,18 @@ fun ScreenHeader(title: String, onBack: () -> Unit, actions: @Composable RowScop
 /** Bouton principal plein, vert d'eau. */
 @Composable
 fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, icon: ImageVector? = null) {
+    val press = rememberPress()
     Button(
         onClick = onClick,
         enabled = enabled,
+        interactionSource = press,
         shape = RoundedCornerShape(16.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = Palette.Mint, contentColor = Palette.OnMint,
             disabledContainerColor = Palette.SurfaceHigh, disabledContentColor = Palette.Muted
         ),
         contentPadding = PaddingValues(horizontal = 20.dp),
-        modifier = modifier.height(54.dp)
+        modifier = modifier.pressScale(press).height(54.dp)
     ) {
         if (icon != null) {
             Icon(icon, null, Modifier.size(18.dp))
@@ -89,8 +91,10 @@ fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifi
 /** Bouton secondaire sur surface. */
 @Composable
 fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, danger: Boolean = false, icon: ImageVector? = null) {
+    val press = rememberPress()
     Button(
         onClick = onClick,
+        interactionSource = press,
         shape = RoundedCornerShape(16.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = if (danger) Palette.DangerBg else Palette.SurfaceHigh,
@@ -98,7 +102,7 @@ fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modi
         ),
         border = if (danger) BorderStroke(1.dp, Palette.DangerLine) else null,
         contentPadding = PaddingValues(horizontal = 20.dp),
-        modifier = modifier.height(52.dp)
+        modifier = modifier.pressScale(press).height(52.dp)
     ) {
         if (icon != null) {
             Icon(icon, null, Modifier.size(18.dp))
