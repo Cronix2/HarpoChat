@@ -144,6 +144,8 @@ interface GroupDao {
     @Query("SELECT * FROM `groups` WHERE id = :id") fun groupFlow(id: String): Flow<GroupEntity?>
     /** Groupes dont je reçois les messages : leurs boîtes sont surveillées. */
     @Query("SELECT * FROM `groups` WHERE state = 0") fun activeGroupsFlow(): Flow<List<GroupEntity>>
+    @Query("SELECT * FROM `groups`") fun allGroupsFlow(): Flow<List<GroupEntity>>
+    @Query("SELECT * FROM group_members") fun allMembersFlow(): Flow<List<GroupMemberEntity>>
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertGroup(g: GroupEntity)
 
     @Query("SELECT * FROM group_members WHERE groupId = :groupId ORDER BY rank") suspend fun members(groupId: String): List<GroupMemberEntity>

@@ -19,6 +19,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.calc.scientific.data.EphemeralChoice
 import app.calc.scientific.data.GROUP_ACTIVE
 import app.calc.scientific.data.GROUP_DISSOLVED
+import app.calc.scientific.data.GROUP_LEFT
 import app.calc.scientific.data.GROUP_PENDING
 import app.calc.scientific.data.GROUP_REMOVED
 import app.calc.scientific.data.GroupInviteEntity
@@ -52,14 +53,21 @@ fun ChatRoute(session: Session, threadId: String, onBack: () -> Unit, onOpenGrou
     val names = remember(group, members, summaries) {
         group?.let { g -> memberNames(g, members, summaries.associate { it.id to it.title }) }.orEmpty()
     }
+    // Membres actifs que je peux mentionner (pas moi).
+    val mentionable = remember(group, members, names) {
+        members.filter { !it.left && it.rank != group?.myRank }.mapNotNull { m -> names[m.rank]?.let { m.rank to it } }
+    }
     ChatScreen(
         title = thread?.title.orEmpty(),
         verified = thread?.verified == true,
         ephemeral = EphemeralChoice.of(thread?.ephemeralSeconds ?: 0),
         messages = messages,
         // Envoi dans la portée de session : il survit à la navigation, pas au verrouillage.
-        onSend = { text -> session.scope.launch { post.send(threadId, text) } },
-        onEphemeralChange = { c -> session.scope.launch { repo.setEphemeral(threadId, c.seconds) } },
+        // Dans un groupe, « @Nom » devient la mention du membre (chacun la verra avec ses propres noms).
+        onSend = { text -> session.scope.launch { post.send(threadId, if (isGroup) Mentions.encode(text, mentionable) else text) } },
+        onEphemeralChange = { c ->
+            session.scope.launch { if (isGroup) post.setGroupTtl(threadId, c.seconds) else repo.setEphemeral(threadId, c.seconds) }
+        },
         onBack = onBack,
         // Hors d'un groupe actif (en attente, retiré, dissous), la liste locale n'est plus à jour : pas de compte.
         subtitle = when {
@@ -79,10 +87,13 @@ fun ChatRoute(session: Session, threadId: String, onBack: () -> Unit, onOpenGrou
             null, GROUP_PENDING -> "En attente de l'administrateur"
             GROUP_REMOVED -> "Vous avez été retiré du groupe"
             GROUP_DISSOLVED -> "Ce groupe a été dissous"
+            GROUP_LEFT -> "Vous avez quitté le groupe"
             else -> null
         },
         // Dans un groupe, la durée de vie est réglée par l'administrateur.
-        ephemeralEditable = !isGroup,
+        ephemeralEditable = !isGroup || (group?.isAdmin == true && group?.state == GROUP_ACTIVE),
+        mentionNames = mentionable.map { it.second },
+        mentionName = if (isGroup) ({ r -> names[r] }) else null,
         authorOf = if (isGroup) ({ m -> m.sender.removePrefix(GroupMail.SENDER_RANK).toIntOrNull()?.let { names[it] } ?: "Membre" }) else null
     )
 }

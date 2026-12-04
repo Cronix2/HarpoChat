@@ -196,7 +196,23 @@ Ce que la réplique apprend avec E25 : le nombre d'abonnés distincts d'une boî
    - **Vérifié** :
      - 7 tests sur appareil avec le vrai noyau : conversation à trois, message avant la clé, rejeu, membre retiré ignoré, écho ignoré, rotation après 100 messages, taille maximale ;
      - essai à travers le mesh harpo : échange dans les deux sens, auteurs affichés sous le nom de contact ; app verrouillée, PUSH 5 s après l'envoi, messages affichés au déverrouillage.
-3. **G3** : reconnaissance des contacts, mentions, départ, exclusion, rotation.
+3. **G3** (fait) : reconnaissance des contacts, mentions, départ, réglages de l'administrateur.
+   - **Annonce** : à chaque génération, chaque membre dépose une fois sa clé de session et ses codes de reconnaissance, sans attendre d'écrire. Un membre silencieux est donc reconnu par ses contacts.
+   - **Codes** : `HMAC(HKDF(clé de mon sens d'envoi, "calc-recog-v1"), identifiant du groupe)`, tronqué à 8 o.
+     - 64 emplacements mélangés, complétés par de l'aléa.
+     - La signature couvre `"calc-grp-recog-v1" ‖ groupe ‖ génération ‖ rang ‖ codes`.
+     - Au-delà de 64 contacts, les plus récemment ajoutés sont publiés.
+   - **Mentions** : marqueur `U+E000` suivi de `U+E100 + rang` dans le texte.
+     - Taper `@` propose les membres, avec leurs noms tels que je les vois.
+     - Un « @Nom » tapé qui correspond à un membre devient sa mention.
+     - Chaque téléphone affiche son propre nom, « @Vous » pour la personne mentionnée.
+   - **Départ** (sorte `LEAVE`, signé) : le membre cesse de surveiller la boîte (état « parti »), les autres le marquent parti, et l'administrateur crée une génération sans lui. Un membre parti peut être réinvité.
+   - **Administrateur** : renommer le groupe et changer la durée de vie des messages créent une nouvelle génération.
+   - **Liste des conversations** : aperçu « Nom : message », mentions comprises.
+   - **Vérifié** :
+     - tests JVM : codes et signatures, mentions, départ et réglages dans `GroupOffice` ;
+     - 10 tests sur appareil avec le vrai noyau, dont deux contacts qui se reconnaissent alors que le troisième membre ne les reconnaît pas, une annonce par génération et un départ falsifié refusé ;
+     - essai à travers le mesh harpo : mention vue « @Contact » chez l'auteur et « @Vous » chez le destinataire, renommage et durée de vie reçus, départ du membre.
 
 ## Cas limites
 
