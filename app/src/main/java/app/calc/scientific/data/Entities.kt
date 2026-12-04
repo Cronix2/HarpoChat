@@ -226,3 +226,47 @@ class GroupInviteEntity(
     val memberCount: Int,
     val at: Long
 )
+
+// États d'une photo (note 2026-12-04-envoi-photos-design.md).
+/** Expéditeur : morceaux en cours de dépôt et de vérification. */
+const val ATT_UPLOADING = 0
+/** Expéditeur : morceaux vérifiés, message parti dans la file. */
+const val ATT_SENT = 1
+/** Expéditeur : dépôt ou vérification ratés ; un appui relance avec une boîte neuve. */
+const val ATT_UPLOAD_FAILED = 2
+/** Destinataire : annoncée, pas encore téléchargée. */
+const val ATT_REMOTE = 3
+const val ATT_DOWNLOADING = 4
+/** Photo disponible (reçue, ou envoyée). */
+const val ATT_READY = 5
+const val ATT_DOWNLOAD_FAILED = 6
+
+/**
+ * Photo d'un message : sa boîte éphémère, sa clé, et le JPEG une fois disponible. Le JPEG ne vit
+ * que dans cette table (base chiffrée) et disparaît avec son message.
+ */
+@Entity(tableName = "attachments")
+class AttachmentEntity(
+    @PrimaryKey val messageId: String,
+    val threadId: String,
+    val secret: ByteArray,
+    val epoch: Long,
+    val key: ByteArray,
+    val bucket: Int,
+    val length: Int,
+    val width: Int,
+    val height: Int,
+    val state: Int,
+    val data: ByteArray?,
+    val updatedAt: Long
+)
+
+/** Ce qu'il faut pour dessiner une bulle, sans charger le JPEG. */
+data class AttachmentMeta(
+    val messageId: String,
+    val state: Int,
+    val bucket: Int,
+    val length: Int,
+    val width: Int,
+    val height: Int
+)

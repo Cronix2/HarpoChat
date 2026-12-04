@@ -20,9 +20,13 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import android.graphics.Bitmap
+import app.calc.scientific.media.FaceDetector
+import app.calc.scientific.media.PhotoDraft
 
 /** Une session déverrouillée : la base ouverte et ce qui en dépend. Fermée au verrouillage. */
 class Session internal constructor(
+    context: Context,
     val db: AppDatabase,
     private val dbKey: ByteArray,
     val scope: CoroutineScope,
@@ -43,7 +47,16 @@ class Session internal constructor(
         mesh.start()
     }
 
+    /** Détecteur de visages, chargé au premier usage. */
+    private val detector = lazy { FaceDetector(context.applicationContext) }
+
+    /** Photo en cours de préparation : en mémoire seulement, vidée au verrouillage. */
+    val photo = PhotoDraft<Bitmap>(scope) { detector.value.detect(it) }
+
     internal fun close() {
+        photo.clear()
+        // Une détection en cours garde le détecteur jusqu'à sa fin : fermeture hors du fil de l'interface.
+        if (detector.isInitialized()) Thread({ detector.value.close() }, "detector-close").start()
         mesh.stop()
         scope.cancel()
         post.close()
@@ -110,7 +123,7 @@ class AppLock(
                     AppDatabase.open(context, r.dbKey).also { it.openHelper.writableDatabase }
                 }
                 _state.value = LockState.Unlocked(
-                    Session(db, r.dbKey, CoroutineScope(SupervisorJob() + Dispatchers.IO), dropBox)
+                    Session(context, db, r.dbKey, CoroutineScope(SupervisorJob() + Dispatchers.IO), dropBox)
                 )
                 ResultService.clearResult(context)
                 AttemptOutcome.UNLOCKED

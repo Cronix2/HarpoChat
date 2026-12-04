@@ -1,0 +1,9 @@
+Photos de la NASA, domaine public (œuvres du gouvernement des États-Unis), bibliothèque
+https://images.nasa.gov, version « medium » :
+- iss012-s-002.jpg       : Expedition 12 crew portrait
+- iss013-s-002.jpg       : Expedition 13 crew portrait
+- iss020e008898.jpg      : Expedition 20 crew portrait (visages à l'envers et de biais)
+- jsc2019e022584_alt.jpg : Expedition 61 crew portrait
+
+expected.json : cadres trouvés par le modèle ONNX d'origine avec la même chaîne que l'app
+(scripts/yunet_reference.py). Format : [x, y, largeur, hauteur, score] en pixels de l'image.

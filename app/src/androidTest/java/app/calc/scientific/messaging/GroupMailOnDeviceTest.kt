@@ -69,6 +69,20 @@ class GroupMailOnDeviceTest {
         assertEquals("rank:1", inbox(0).single().sender)
     }
 
+    @Test fun photo_annoncee_dans_le_groupe() {
+        val photo = AppMessage.Photo(AppMessage.newId(), System.currentTimeMillis(), 0, Crypto.random(32), 20_000, Crypto.random(32),
+            AppMessage.Photo.BUCKET_1M, 340_000, 1600, 1200)
+        val blobs = runBlocking { mails[0].compose(id, photo) }
+        receive(1, blobs)
+        val m = inbox(1).single()
+        assertEquals("Photo", m.body)
+        assertEquals("rank:0", m.sender)
+        val a = runBlocking { dbs[1].attachmentDao().get(m.id) }!!
+        assertEquals(app.calc.scientific.data.ATT_REMOTE, a.state)
+        assertTrue(a.key.contentEquals(photo.key))
+        assertEquals(340_000, a.length)
+    }
+
     @Test fun message_avant_la_cle_affiche_ensuite() {
         val (session, msg) = send(0, "en avance").let { it[0] to it[1] }
         receive(2, listOf(msg))

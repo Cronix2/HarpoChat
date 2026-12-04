@@ -793,6 +793,20 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_corekit_checksum_func_verify_directory(
     ): Int
+    external fun uniffi_corekit_checksum_func_attachment_bucket_capacity(
+    ): Int
+    external fun uniffi_corekit_checksum_func_attachment_bucket_for(
+    ): Int
+    external fun uniffi_corekit_checksum_func_attachment_chunk_count(
+    ): Int
+    external fun uniffi_corekit_checksum_func_attachment_chunk_index(
+    ): Int
+    external fun uniffi_corekit_checksum_func_attachment_open(
+    ): Int
+    external fun uniffi_corekit_checksum_func_attachment_seal(
+    ): Int
+    external fun uniffi_corekit_checksum_func_attachment_sizes(
+    ): Int
     external fun uniffi_corekit_checksum_func_megolm_max_message_len(
     ): Int
     external fun uniffi_corekit_checksum_method_ffihandshake_finish(
@@ -1054,6 +1068,20 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_corekit_fn_func_verify_directory(`signedDirectory`: RustBuffer.ByValue,`roots`: RustBuffer.ByValue,`nowUnixSecs`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_corekit_fn_func_attachment_bucket_capacity(`bucket`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Long
+    external fun uniffi_corekit_fn_func_attachment_bucket_for(`len`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_corekit_fn_func_attachment_chunk_count(`len`: Long,`bucket`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Int
+    external fun uniffi_corekit_fn_func_attachment_chunk_index(`chunk`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): Int
+    external fun uniffi_corekit_fn_func_attachment_open(`key`: RustBuffer.ByValue,`chunks`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_corekit_fn_func_attachment_seal(`plaintext`: RustBuffer.ByValue,`bucket`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
+    external fun uniffi_corekit_fn_func_attachment_sizes(uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_corekit_fn_func_megolm_max_message_len(`plaintextLen`: Int,uniffi_out_err: Pointer, 
     ): Int
     external fun ffi_corekit_rustbuffer_alloc(`size`: Long,uniffi_out_err: Pointer, 
@@ -1260,6 +1288,27 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_corekit_checksum_func_verify_directory() and 0xFFFF) != 20911) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_corekit_checksum_func_attachment_bucket_capacity() and 0xFFFF) != 47799) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_corekit_checksum_func_attachment_bucket_for() and 0xFFFF) != 28494) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_corekit_checksum_func_attachment_chunk_count() and 0xFFFF) != 59075) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_corekit_checksum_func_attachment_chunk_index() and 0xFFFF) != 48987) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_corekit_checksum_func_attachment_open() and 0xFFFF) != 49209) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_corekit_checksum_func_attachment_seal() and 0xFFFF) != 37307) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_corekit_checksum_func_attachment_sizes() and 0xFFFF) != 3829) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_corekit_checksum_func_megolm_max_message_len() and 0xFFFF) != 33175) {
@@ -4307,6 +4356,69 @@ public object FfiConverterTypeOlmSession: FfiConverter<OlmSession, Long> {
 
 
 /**
+ * Fixed sizes of the attachment format.
+ */
+data class AttachmentSizes (
+    /**
+     * Plaintext bytes per chunk.
+     */
+    var `chunkPlaintext`: kotlin.UInt
+    , 
+    /**
+     * Length of every chunk (one `Large` PUT blob).
+     */
+    var `chunkBlob`: kotlin.UInt
+    , 
+    /**
+     * Largest blob of one `Large` PUT.
+     */
+    var `largePutBlobMax`: kotlin.UInt
+    , 
+    /**
+     * Largest blob of one `Small` PUT.
+     */
+    var `smallPutBlobMax`: kotlin.UInt
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAttachmentSizes: FfiConverterRustBuffer<AttachmentSizes> {
+    override fun read(buf: ByteBuffer): AttachmentSizes {
+        return AttachmentSizes(
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: AttachmentSizes) = (
+            FfiConverterUInt.allocationSize(value.`chunkPlaintext`) +
+            FfiConverterUInt.allocationSize(value.`chunkBlob`) +
+            FfiConverterUInt.allocationSize(value.`largePutBlobMax`) +
+            FfiConverterUInt.allocationSize(value.`smallPutBlobMax`)
+    )
+
+    override fun write(value: AttachmentSizes, buf: ByteBuffer) {
+            FfiConverterUInt.write(value.`chunkPlaintext`, buf)
+            FfiConverterUInt.write(value.`chunkBlob`, buf)
+            FfiConverterUInt.write(value.`largePutBlobMax`, buf)
+            FfiConverterUInt.write(value.`smallPutBlobMax`, buf)
+    }
+}
+
+
+
+/**
  * A blob returned by a mailbox.
  */
 data class FfiBlob (
@@ -4969,6 +5081,100 @@ public object FfiConverterTypeOlmInbound: FfiConverterRustBuffer<OlmInbound> {
 
 
 
+/**
+ * A sealed media file.
+ */
+data class SealedAttachment (
+    /**
+     * Fresh random key (32 bytes): goes in the E2EE message, never to a node.
+     */
+    var `key`: kotlin.ByteArray
+    , 
+    /**
+     * Chunks in index order, all [`AttachmentSizes::chunk_blob`] bytes.
+     */
+    var `chunks`: List<kotlin.ByteArray>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSealedAttachment: FfiConverterRustBuffer<SealedAttachment> {
+    override fun read(buf: ByteBuffer): SealedAttachment {
+        return SealedAttachment(
+            FfiConverterByteArray.read(buf),
+            FfiConverterSequenceByteArray.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: SealedAttachment) = (
+            FfiConverterByteArray.allocationSize(value.`key`) +
+            FfiConverterSequenceByteArray.allocationSize(value.`chunks`)
+    )
+
+    override fun write(value: SealedAttachment, buf: ByteBuffer) {
+            FfiConverterByteArray.write(value.`key`, buf)
+            FfiConverterSequenceByteArray.write(value.`chunks`, buf)
+    }
+}
+
+
+
+/**
+ * Fixed size a media file is padded to.
+ */
+
+enum class AttachmentBucket {
+    
+    /**
+     * Up to 256 KiB.
+     */
+    K256,
+    /**
+     * Up to 1 MiB.
+     */
+    M1,
+    /**
+     * Up to 4 MiB (the ceiling).
+     */
+    M4;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAttachmentBucket: FfiConverterRustBuffer<AttachmentBucket> {
+    override fun read(buf: ByteBuffer) = try {
+        AttachmentBucket.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: AttachmentBucket) = 4UL
+
+    override fun write(value: AttachmentBucket, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
 
 
 /**
@@ -5533,6 +5739,38 @@ public object FfiConverterOptionalByteArray: FfiConverterRustBuffer<kotlin.ByteA
         } else {
             buf.put(1)
             FfiConverterByteArray.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeAttachmentBucket: FfiConverterRustBuffer<AttachmentBucket?> {
+    override fun read(buf: ByteBuffer): AttachmentBucket? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeAttachmentBucket.read(buf)
+    }
+
+    override fun allocationSize(value: AttachmentBucket?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeAttachmentBucket.allocationSize(value)
+        }
+    }
+
+    override fun write(value: AttachmentBucket?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeAttachmentBucket.write(value, buf)
         }
     }
 }
@@ -6261,6 +6499,114 @@ public object FfiConverterSequenceSequenceTypeFfiNode: FfiConverterRustBuffer<Li
         FfiConverterByteArray.lower(`signedDirectory`),
         FfiConverterSequenceByteArray.lower(`roots`),
         FfiConverterULong.lower(`nowUnixSecs`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Largest file a bucket holds, in bytes.
+         */ fun `attachmentBucketCapacity`(`bucket`: AttachmentBucket): kotlin.ULong {
+            return FfiConverterULong.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_corekit_fn_func_attachment_bucket_capacity(
+    
+        
+        FfiConverterTypeAttachmentBucket.lower(`bucket`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Smallest bucket holding `len` bytes, or `None` above 4 MiB.
+         */ fun `attachmentBucketFor`(`len`: kotlin.ULong): AttachmentBucket? {
+            return FfiConverterOptionalTypeAttachmentBucket.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_corekit_fn_func_attachment_bucket_for(
+    
+        
+        FfiConverterULong.lower(`len`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Chunks (and so `Large` PUTs per replica) of a `len`-byte file in
+         * `bucket`: fixed per bucket (9, 33, 132). `TooLarge` if it does not fit.
+         */
+    @Throws(FfiException::class) fun `attachmentChunkCount`(`len`: kotlin.ULong, `bucket`: AttachmentBucket): kotlin.UInt {
+            return FfiConverterUInt.lift(
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_corekit_fn_func_attachment_chunk_count(
+    
+        
+        FfiConverterULong.lower(`len`),
+        FfiConverterTypeAttachmentBucket.lower(`bucket`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Index of a chunk, from its header (no key needed): to sort a download
+         * or follow its progress.
+         */
+    @Throws(FfiException::class) fun `attachmentChunkIndex`(`chunk`: kotlin.ByteArray): kotlin.UInt {
+            return FfiConverterUInt.lift(
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_corekit_fn_func_attachment_chunk_index(
+    
+        
+        FfiConverterByteArray.lower(`chunk`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Open a file from all its chunks, in any order. `Malformed`: a chunk is
+         * missing, duplicated or foreign, or the padding is wrong; `BadSignature`:
+         * a chunk was altered or moved, or the key is wrong.
+         */
+    @Throws(FfiException::class) fun `attachmentOpen`(`key`: kotlin.ByteArray, `chunks`: List<kotlin.ByteArray>): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_corekit_fn_func_attachment_open(
+    
+        
+        FfiConverterByteArray.lower(`key`),
+        FfiConverterSequenceByteArray.lower(`chunks`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Pad `plaintext` to `bucket` and seal it under a fresh random key.
+         */
+    @Throws(FfiException::class) fun `attachmentSeal`(`plaintext`: kotlin.ByteArray, `bucket`: AttachmentBucket): SealedAttachment {
+            return FfiConverterTypeSealedAttachment.lift(
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_corekit_fn_func_attachment_seal(
+    
+        
+        FfiConverterByteArray.lower(`plaintext`),
+        FfiConverterTypeAttachmentBucket.lower(`bucket`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Fixed sizes of the attachment format.
+         */ fun `attachmentSizes`(): AttachmentSizes {
+            return FfiConverterTypeAttachmentSizes.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_corekit_fn_func_attachment_sizes(
+    
+        _status)
 }
     )
     }

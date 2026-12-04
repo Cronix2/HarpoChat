@@ -2,11 +2,17 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!--
-        Aucune permission sensible : le scan QR passe par le scanner du système
-        (Google Code Scanner), l'app n'accède jamais à la caméra.
         INTERNET (permission normale, sans demande à l'utilisateur) : lien chiffré vers le mesh.
+        Le scan QR passe par le scanner du système (Google Code Scanner).
     -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!--
+        Caméra intégrée des photos anonymisées : demandée seulement au premier appui sur
+        « Caméra » dans une conversation, jamais au démarrage ni depuis la calculatrice.
+        La photo est capturée en mémoire : aucun fichier, aucune copie dans la galerie.
+    -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
     <!--
         Réception en arrière-plan (si l'utilisateur l'active) : service de premier plan
         « messagerie », et notification neutre « Nouveau résultat disponible ».

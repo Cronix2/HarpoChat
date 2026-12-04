@@ -82,6 +82,8 @@ class ChatRepository(
         scope.launch {
             while (isActive) {
                 messages.purgeExpired(System.currentTimeMillis())
+                // Une photo part avec son message.
+                db.attachmentDao().purgeOrphans()
                 delay(60_000)
             }
         }

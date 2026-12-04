@@ -70,7 +70,7 @@ The name **HarpoChat** pays homage to **Harpocrates**, the Greco‑Roman god of 
 
 ## Features
 
-- **Credible façade** – complete scientific calculator (memory keys, trigonometry, powers, roots, factorial, scientific notation), generic calculator icon, neutral package id (`app.calc.scientific`), no camera permission.
+- **Credible façade** – complete scientific calculator (memory keys, trigonometry, powers, roots, factorial, scientific notation), generic calculator icon, neutral package id (`app.calc.scientific`). The only sensitive permission, the camera, is requested the first time you open the in-app camera, never at launch.
 - **Hardware-bound encryption** – the database key (SQLCipher) is unwrapped only with `HMAC_Keystore(PBKDF2(code))`. No hash of the secret code is ever stored; every guess must go through the phone's secure hardware.
 - **Silent duress wipe** – crypto-shredding (Keystore key destroyed), database, preferences and caches deleted. Discreet confirmation: double vibration, display reset to `0`, no text.
 - **Automatic lock and screen protection** – the private space closes as soon as the app leaves the screen; screenshots, recording and Recents thumbnails are blocked; the keyboard does not learn.
@@ -78,6 +78,7 @@ The name **HarpoChat** pays homage to **Harpocrates**, the Greco‑Roman god of 
 - **End-to-end encryption** – an Olm double ratchet per contact (vodozemac, in the shared Rust core), inside a fixed-size envelope.
 - **Zero-knowledge mesh** – messages cross several volunteer nodes (Sphinx packets, Poisson cover traffic, loops), to mailboxes that keep nothing beyond 7 days. Delivery receipts, persistent outbox.
 - **Pseudonymous groups** – up to 30 members, one admin. Members see how many they are, not who: unknown members appear under a generated name, contacts under the name you gave them. Mentions are rendered with each phone's own names. One shared mailbox per group with Megolm, so a message is sent once whatever the size.
+- **Anonymised photos** – faces are detected on the phone (YuNet run by LiteRT, no network call) and masked by default; tap a face to keep it, paint over anything else with a finger. The mask is opaque noise burnt into a new image, and the photo is re-encoded without any metadata (no GPS, no device). Photos come from the gallery picker or the in-app camera, which captures in memory: nothing is written to the gallery or to storage. They travel as encrypted 32 KB chunks in a one-off mailbox, padded to a fixed size (256 KB or 1 MB); the key goes in the end-to-end encrypted message only once every chunk is confirmed on the mesh. The recipient downloads on demand; received photos live in the encrypted database and disappear with their message.
 - **Background reception** – optional disguised foreground service; messages wait in a sealed drop box until you unlock.
 - **Ephemeral messages** – per-conversation lifetime (1 h, 24 h, 7 days); expired messages are securely deleted.
 - **« Silence » design** – ink black with a single mint accent, embedded fonts, vector icons only, spring-based motion. See [`docs/design/2026-11-27-silence-design.md`](docs/design/2026-11-27-silence-design.md).
@@ -101,6 +102,7 @@ app/src/main/java/app/calc/scientific/   # neutral package name (same as the app
 ├── navigation/            # Private-space navigation graph
 ├── e2e/                   # Pairing protocol, end-to-end encryption, message format
 ├── net/                   # Mesh link: trust roots, TLS + Noise link, cover traffic, loops
+├── media/                 # Anonymised photos: face detection, masks, editor, in-app camera
 └── ui/                    # Theme, chat components, privacy helpers
 app/src/main/java/org/corekit/          # generated bindings of the shared Rust core (scripts/update-core.sh)
 docs/
@@ -168,11 +170,11 @@ The debug APK will be generated in `app/build/outputs/apk/debug/`.
 
 ## Project Roadmap
 
-Done: calculator façade and codes, consent-only contacts, Olm encryption, multi-hop mesh, background reception, pseudonymous groups (membership, Megolm messages, contact recognition, mentions).
+Done: calculator façade and codes, consent-only contacts, Olm encryption, multi-hop mesh, background reception, pseudonymous groups (membership, Megolm messages, contact recognition, mentions), anonymised photos (face detection, masks, in-app camera, encrypted chunked transfer, to contacts and groups).
 
 Next:
 
-- **Anonymised media** – photos with faces irreversibly masked, voice messages with a transformed voice, then video. Attachments travel as encrypted chunks in an ephemeral mailbox (design in progress with the server team).
+- **Anonymised voice and video** – voice messages with a transformed voice, then video with faces and voices masked.
 - **Delete for both** – remove a message on both phones.
 - **Screenshot report** – tell the contact when a screenshot or recording of the conversation is attempted.
 - **Broadcast lists** – one sender, recipients who do not see each other.

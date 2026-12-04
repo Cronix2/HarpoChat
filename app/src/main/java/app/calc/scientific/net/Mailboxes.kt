@@ -49,14 +49,19 @@ class Watch(val box: ByteArray, val sinceMs: Long, val shared: Boolean = false, 
  * Rien ne part directement : [nextPacket] fournit le prochain paquet au rythme de Poisson de [MeshClient],
  * par ordre de priorité. Les `recovery` des SURB restent en RAM et meurent avec la connexion.
  */
-internal class Mailboxes(private val inbound: suspend (box: ByteArray, blob: ByteArray) -> Unit) {
+internal class Mailboxes(
+    private val inbound: suspend (box: ByteArray, blob: ByteArray) -> Unit,
+    /** Un paquet LARGE attend dans la file : réveille le flux LARGE. */
+    private val onLargeQueued: () -> Unit = {}
+) {
+
 
     /** Contexte de routage de la connexion courante. */
     class Ctx(val nodes: List<FfiNode>, val gateway: ByteArray, val inbox: ByteArray) {
         val dev: Boolean get() = nodes.size < 3
     }
 
-    private enum class Kind { SUBSCRIBE, FETCH, PUT, ACK }
+    private enum class Kind { SUBSCRIBE, FETCH, PUT, ACK, PUT_LARGE, FETCH_LARGE }
 
     private class Job(
         val kind: Kind,
@@ -67,8 +72,12 @@ internal class Mailboxes(private val inbound: suspend (box: ByteArray, blob: Byt
         val replica: ByteArray? = null,
         val blob: ByteArray? = null,
         val ids: List<ByteArray> = emptyList(),
-        val put: PutTracker? = null
+        val put: PutTracker? = null,
+        /** Relève LARGE : lot à nourrir, et id après lequel reprendre. */
+        val round: LargeRound? = null,
+        val after: ByteArray? = null
     ) {
+        val large get() = kind == Kind.PUT_LARGE || kind == Kind.FETCH_LARGE
         var seq = 0L
     }
 
@@ -77,12 +86,19 @@ internal class Mailboxes(private val inbound: suspend (box: ByteArray, blob: Byt
         var remaining = -1
     }
 
-    private class SurbCtx(val kind: Kind, val box: ByteArray, val epoch: UInt, val replica: ByteArray, val recovery: ByteArray, val expiresAt: Long)
+    private class SurbCtx(
+        val kind: Kind, val box: ByteArray, val epoch: UInt, val replica: ByteArray, val recovery: ByteArray, val expiresAt: Long,
+        val round: LargeRound? = null,
+        /** Rang du SURB dans la liste envoyée (relève LARGE : curseur exact). */
+        val rank: Int = 0
+    )
 
     @Volatile private var ctx: Ctx? = null
     private val lock = Any()
     private var seq = 0L
     private val queue = PriorityQueue<Job>(compareBy<Job>({ it.priority }, { it.seq }))
+    /** Paquets LARGE (pièces jointes) : flux séparé, émis seulement quand il y en a. */
+    private val largeQueue = PriorityQueue<Job>(compareBy<Job>({ it.priority }, { it.seq }))
     private val watches = LinkedHashMap<String, Watch>()
     private val surbs = HashMap<String, SurbCtx>()
     private val keys = HashMap<String, FfiMailboxKeys>()
@@ -105,6 +121,38 @@ internal class Mailboxes(private val inbound: suspend (box: ByteArray, blob: Byt
 
     fun put(box: ByteArray, blob: ByteArray, onSent: () -> Unit) = synchronized(lock) {
         enqueue(Job(Kind.PUT, box, epochNow(), priority = 0, blob = blob, put = PutTracker(onSent)))
+    }
+
+    /** Dépose un morceau LARGE dans la boîte [box] à l'époque [epoch] (toutes les répliques). */
+    fun putLarge(box: ByteArray, epoch: UInt, blob: ByteArray, onSent: () -> Unit) = synchronized(lock) {
+        enqueue(Job(Kind.PUT_LARGE, box, epoch, priority = 0, blob = blob, put = PutTracker(onSent)))
+    }
+
+    /** Répliques de la boîte [box] à l'époque [epoch], ou null sans lien. */
+    fun replicasOf(box: ByteArray, epoch: UInt): List<ByteArray>? = synchronized(lock) {
+        val c = ctx ?: return@synchronized null
+        replicas(keysFor(box, epoch).mailboxId(), c)
+    }
+
+    /** Relève LARGE de [box] sur [replica], après le blob [after] s'il est donné. */
+    fun fetchLarge(box: ByteArray, epoch: UInt, replica: ByteArray, after: ByteArray?, round: LargeRound) = synchronized(lock) {
+        enqueue(Job(Kind.FETCH_LARGE, box, epoch, priority = 0, replica = replica, round = round, after = after))
+    }
+
+    /** Prochain paquet LARGE à émettre, ou null. */
+    fun nextLargePacket(): ByteArray? = synchronized(lock) {
+        val c = ctx ?: return@synchronized null
+        while (true) {
+            val job = largeQueue.poll() ?: return@synchronized null
+            val packet = try {
+                if (job.replica == null) { expand(job, c); null } else build(job, c)
+            } catch (t: Throwable) {
+                Log.d(TAG, "paquet LARGE abandonné : ${t.message}")
+                null
+            }
+            if (packet != null) return@synchronized packet
+        }
+        null
     }
 
     fun onLinkReady(c: Ctx) = synchronized(lock) {
@@ -168,6 +216,13 @@ internal class Mailboxes(private val inbound: suspend (box: ByteArray, blob: Byt
         val msg = runCatching { decodeMessage(recoverReply(sc.recovery, payload)) }
             .onFailure { Log.d(TAG, "réponse ${sc.kind} illisible : ${it.message}") }.getOrNull() ?: return
         Log.d(TAG, "réponse ${sc.kind} de ${sc.replica.hex().take(8)} : ${msg.javaClass.simpleName}")
+        val round = sc.round
+        if (round != null) {
+            // Morceaux d'une pièce jointe : au collecteur, jamais à la messagerie, jamais d'ACK.
+            val fr = msg as? FfiMessage.FetchResponse
+            round.reply(sc.rank, fr?.blobs?.map { it.blob to it.id }.orEmpty(), more = fr?.more ?: true)
+            return
+        }
         when (msg) {
             is FfiMessage.FetchResponse -> {
                 deliver(sc, msg.blobs)
@@ -184,7 +239,7 @@ internal class Mailboxes(private val inbound: suspend (box: ByteArray, blob: Byt
     }
 
     fun close() = synchronized(lock) {
-        queue.clear(); surbs.clear(); watches.clear()
+        queue.clear(); largeQueue.clear(); surbs.clear(); watches.clear()
         keys.values.forEach { runCatching { it.close() } }
         keys.clear()
     }
@@ -232,7 +287,7 @@ internal class Mailboxes(private val inbound: suspend (box: ByteArray, blob: Byt
 
     private fun enqueue(j: Job) {
         j.seq = seq++
-        queue.add(j)
+        if (j.large) { largeQueue.add(j); onLargeQueued() } else queue.add(j)
     }
 
     /** Développe un travail « toutes répliques » en un travail par réplique. */
@@ -240,7 +295,7 @@ internal class Mailboxes(private val inbound: suspend (box: ByteArray, blob: Byt
         val reps = replicas(keysFor(job.box, job.epoch).mailboxId(), c)
         job.put?.remaining = reps.size
         reps.forEach {
-            enqueue(Job(job.kind, job.box, job.epoch, job.priority, it, job.blob, job.ids, job.put).also { j -> j.seq = job.seq })
+            enqueue(Job(job.kind, job.box, job.epoch, job.priority, it, job.blob, job.ids, job.put, job.round, job.after).also { j -> j.seq = job.seq })
         }
     }
 
@@ -250,6 +305,16 @@ internal class Mailboxes(private val inbound: suspend (box: ByteArray, blob: Byt
         val replica = job.replica!!
         val packet = when (job.kind) {
             Kind.PUT -> forward(buildPut(k, job.blob!!), replica, c)
+            Kind.PUT_LARGE -> forward(buildPut(k, job.blob!!), replica, c, FfiSizeClass.LARGE)
+            Kind.FETCH_LARGE -> {
+                // Plus de 3 SURB : paquet LARGE. Chaque morceau revient seul dans une réponse LARGE.
+                val round = job.round!!
+                val n = round.surbs
+                val surbs = surbsFor(Kind.FETCH_LARGE, job, replica, c, n, round)
+                val max = n.toUShort()
+                val env = if (job.after != null) buildFetchAfter(k, max, job.after, surbs, now) else buildFetch(k, max, surbs, now)
+                forward(env, replica, c, FfiSizeClass.LARGE)
+            }
             Kind.ACK -> forward(buildAck(k, job.ids, now), replica, c)
             Kind.FETCH -> {
                 val surbs = surbsFor(Kind.FETCH, job, replica, c, FETCH_SURBS)
@@ -280,17 +345,17 @@ internal class Mailboxes(private val inbound: suspend (box: ByteArray, blob: Byt
         return FfiRoute(listOf(FfiHop(gw.idPub, gw.sphinxPub)), listOf(0uL))
     }
 
-    private fun forward(envelope: ByteArray, replica: ByteArray, c: Ctx): ByteArray {
+    private fun forward(envelope: ByteArray, replica: ByteArray, c: Ctx, size: FfiSizeClass = FfiSizeClass.SMALL): ByteArray {
         val route = if (c.dev) devRoute(c) else forwardRoute(c.nodes, c.gateway, replica, MEAN_DELAY_MS)
-        return buildForward(envelope, route.hops, localDelivery(), route.delaysMs, FfiSizeClass.SMALL)
+        return buildForward(envelope, route.hops, localDelivery(), route.delaysMs, size)
     }
 
-    private fun surbsFor(kind: Kind, job: Job, replica: ByteArray, c: Ctx, n: Int): List<ByteArray> = List(n) {
+    private fun surbsFor(kind: Kind, job: Job, replica: ByteArray, c: Ctx, n: Int, round: LargeRound? = null): List<ByteArray> = List(n) { rank ->
         val route = if (c.dev) devRoute(c) else replyRoute(c.nodes, c.gateway, replica, MEAN_DELAY_MS)
         val id = randomBytes(16u)
         val s = createSurb(route.hops, c.inbox, id, route.delaysMs)
         val ttl = if (kind == Kind.SUBSCRIBE) SUBSCRIBE_SECS.toLong() * 1000 else FETCH_SURB_TTL_MS
-        surbs[id.hex()] = SurbCtx(kind, job.box, job.epoch, replica, s.recovery, System.currentTimeMillis() + ttl)
+        surbs[id.hex()] = SurbCtx(kind, job.box, job.epoch, replica, s.recovery, System.currentTimeMillis() + ttl, round, rank)
         s.surb
     }
 

@@ -10,7 +10,7 @@
 # vérifie son SHA-256 contre `SHA256SUMS`, puis remplace :
 #   app/src/main/jniLibs/<abi>/*.so                              (bibliothèque native du noyau)
 #   app/src/main/java/<package des bindings>/*.kt                (bindings générés, ne pas modifier)
-#   app/src/androidTest/assets/core-vectors/v1.json                (vecteurs rejoués sur appareil)
+#   app/src/androidTest/assets/core-vectors/*.json                 (vecteurs rejoués sur appareil)
 # et note la version dans app/core-version.txt.
 # Prérequis : gh (authentifié), unzip, sha256sum.
 set -euo pipefail
@@ -35,6 +35,8 @@ rm -rf "$ROOT/app/src/main/java/app/harpochat" "$ROOT/app/src/main/java/org/core
 cp -r "$WORK/x/kotlin/." "$ROOT/app/src/main/java/"
 mkdir -p "$ROOT/app/src/androidTest/assets/core-vectors"
 cp "$WORK/x/test-vectors/v1.json" "$ROOT/app/src/androidTest/assets/core-vectors/v1.json"
+# Vecteurs des pièces jointes (depuis la v0.4.0).
+[ -f "$WORK/x/test-vectors/attachment-v1.json" ] && cp "$WORK/x/test-vectors/attachment-v1.json" "$ROOT/app/src/androidTest/assets/core-vectors/attachment-v1.json"
 
 NAME="$(gh release view "$TAG" -R "$REPO" --json name -q .name)"
 SUM="$(cd "$WORK" && sha256sum harpochat-core-android.zip | cut -d' ' -f1)"

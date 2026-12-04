@@ -1,0 +1,13 @@
+YuNet, détecteur de visages (OpenCV Zoo), version 2023mar, licence MIT.
+Source : https://huggingface.co/opencv/face_detection_yunet (face_detection_yunet_2023mar.onnx)
+SHA-256 de l'ONNX d'origine : 8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4
+SHA-256 de ce fichier       : 3ef5a03cf2408f0038d130d286b58844dec005e1c37c82ead0ea03539c59d84b
+
+Conversion : scripts/convert-yunet.sh (onnx2tf 2.6.9, tensorflow 2.20.0, float32).
+Contrôle : scripts/yunet_reference.py, écart maximal avec l'ONNX 8e-6 sur les images de test.
+
+Entrée  : input [1, 640, 640, 3], float32, BGR, valeurs 0..255, sans normalisation.
+Sorties : cls_8 [1,6400,1], cls_16 [1,1600,1], cls_32 [1,400,1],
+          obj_8, obj_16, obj_32 (mêmes formes),
+          bbox_8 [1,6400,4], bbox_16 [1,1600,4], bbox_32 [1,400,4],
+          kps_8 [1,6400,10], kps_16 [1,1600,10], kps_32 [1,400,10] (non utilisées).

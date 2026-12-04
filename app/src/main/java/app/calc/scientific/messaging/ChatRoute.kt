@@ -43,10 +43,26 @@ import app.calc.scientific.ui.PrimaryButton
 import app.calc.scientific.ui.SecondaryButton
 import app.calc.scientific.ui.theme.Palette
 import kotlinx.coroutines.launch
+import app.calc.scientific.data.ATT_DOWNLOADING
+import app.calc.scientific.data.ATT_DOWNLOAD_FAILED
+import app.calc.scientific.data.ATT_REMOTE
+import app.calc.scientific.data.ATT_UPLOADING
+import app.calc.scientific.data.ATT_UPLOAD_FAILED
+import app.calc.scientific.data.AttachmentMeta
+import app.calc.scientific.ui.PhotoState
+import app.calc.scientific.ui.PhotoUi
 
 /** Conversation [threadId] : titre, vérification et durée éphémère viennent de la base. */
 @Composable
-fun ChatRoute(session: Session, threadId: String, onBack: () -> Unit, onOpenGroupInfo: (String) -> Unit, onOpenThread: (String) -> Unit) {
+fun ChatRoute(
+    session: Session,
+    threadId: String,
+    onBack: () -> Unit,
+    onOpenGroupInfo: (String) -> Unit,
+    onOpenThread: (String) -> Unit,
+    onCamera: () -> Unit = {},
+    onGallery: () -> Unit = {}
+) {
     val repo = session.repo
     val post = session.post
     val thread by remember(threadId) { repo.thread(threadId) }.collectAsStateWithLifecycle(initialValue = null)
@@ -55,6 +71,10 @@ fun ChatRoute(session: Session, threadId: String, onBack: () -> Unit, onOpenGrou
     val group by remember(threadId) { post.group(threadId) }.collectAsStateWithLifecycle(initialValue = null)
     val members by remember(threadId) { post.groupMembers(threadId) }.collectAsStateWithLifecycle(initialValue = emptyList())
     val summaries by remember { repo.summaries() }.collectAsStateWithLifecycle(initialValue = emptyList())
+    // Photos du fil (sans leurs JPEG) et progression des transferts en cours.
+    val photoRows by remember(threadId) { session.db.attachmentDao().metaForThreadFlow(threadId) }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val transfers by post.photos.progress.collectAsStateWithLifecycle()
+    val photos = remember(photoRows, transfers) { photoRows.associate { it.messageId to it.toUi(transfers[it.messageId]) } }
 
     var renaming by remember { mutableStateOf(false) }
 
@@ -102,6 +122,17 @@ fun ChatRoute(session: Session, threadId: String, onBack: () -> Unit, onOpenGrou
             }
         }) else null,
         showTrust = !isGroup,
+        onCamera = onCamera,
+        onGallery = onGallery,
+        photoOf = { photos[it] },
+        onPhotoAction = { id ->
+            when (photos[id]?.state) {
+                PhotoState.REMOTE, PhotoState.DOWNLOAD_FAILED -> post.photos.download(id)
+                PhotoState.SEND_FAILED -> post.photos.retry(id)
+                else -> Unit
+            }
+        },
+        loadPhoto = { id -> session.db.attachmentDao().data(id) },
         inputNotice = if (!isGroup) null else when (group?.state) {
             null, GROUP_PENDING -> "En attente de l'administrateur"
             GROUP_REMOVED -> "Vous avez été retiré du groupe"
@@ -175,3 +206,17 @@ private fun InviteCard(inv: GroupInviteEntity, session: Session, onOpenThread: (
         }
     }
 }
+
+/** État d'une photo pour la bulle. */
+private fun AttachmentMeta.toUi(p: PhotoPost.Progress?): PhotoUi = PhotoUi(
+    state = when (state) {
+        ATT_UPLOADING -> PhotoState.SENDING
+        ATT_UPLOAD_FAILED -> PhotoState.SEND_FAILED
+        ATT_REMOTE -> PhotoState.REMOTE
+        ATT_DOWNLOADING -> PhotoState.DOWNLOADING
+        ATT_DOWNLOAD_FAILED -> PhotoState.DOWNLOAD_FAILED
+        else -> PhotoState.READY // ATT_SENT, ATT_READY
+    },
+    width = width, height = height, length = length,
+    done = p?.done ?: 0, total = p?.total ?: 0
+)
