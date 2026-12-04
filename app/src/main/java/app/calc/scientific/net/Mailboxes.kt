@@ -55,16 +55,6 @@ internal class Mailboxes(
     private val onLargeQueued: () -> Unit = {}
 ) {
 
-    /**
-     * Lot de relève LARGE d'une pièce jointe (E27) : chaque morceau revient seul, dans le désordre.
-     * [onBlob] reçoit chaque morceau, même après la fin du lot ; [done] se termine à la réponse
-     * finale (`more = false`) ou quand chaque SURB a répondu.
-     */
-    class LargeRound(val onBlob: (FfiBlob) -> Unit) {
-        val done = kotlinx.coroutines.CompletableDeferred<Unit>()
-        internal var surbs = 0
-        internal var replies = 0
-    }
 
     /** Contexte de routage de la connexion courante. */
     class Ctx(val nodes: List<FfiNode>, val gateway: ByteArray, val inbox: ByteArray) {
@@ -96,7 +86,12 @@ internal class Mailboxes(
         var remaining = -1
     }
 
-    private class SurbCtx(val kind: Kind, val box: ByteArray, val epoch: UInt, val replica: ByteArray, val recovery: ByteArray, val expiresAt: Long, val round: LargeRound? = null)
+    private class SurbCtx(
+        val kind: Kind, val box: ByteArray, val epoch: UInt, val replica: ByteArray, val recovery: ByteArray, val expiresAt: Long,
+        val round: LargeRound? = null,
+        /** Rang du SURB dans la liste envoyée (relève LARGE : curseur exact). */
+        val rank: Int = 0
+    )
 
     @Volatile private var ctx: Ctx? = null
     private val lock = Any()
@@ -225,9 +220,7 @@ internal class Mailboxes(
         if (round != null) {
             // Morceaux d'une pièce jointe : au collecteur, jamais à la messagerie, jamais d'ACK.
             val fr = msg as? FfiMessage.FetchResponse
-            fr?.blobs?.forEach { runCatching { round.onBlob(it) } }
-            val finished = synchronized(lock) { ++round.replies >= round.surbs } || fr?.more == false
-            if (finished) round.done.complete(Unit)
+            round.reply(sc.rank, fr?.blobs?.map { it.blob to it.id }.orEmpty(), more = fr?.more ?: true)
             return
         }
         when (msg) {
@@ -315,10 +308,9 @@ internal class Mailboxes(
             Kind.PUT_LARGE -> forward(buildPut(k, job.blob!!), replica, c, FfiSizeClass.LARGE)
             Kind.FETCH_LARGE -> {
                 // Plus de 3 SURB : paquet LARGE. Chaque morceau revient seul dans une réponse LARGE.
-                val n = sizes(FfiSizeClass.LARGE).maxSurbsPerSubscribe.toInt()
                 val round = job.round!!
+                val n = round.surbs
                 val surbs = surbsFor(Kind.FETCH_LARGE, job, replica, c, n, round)
-                synchronized(lock) { round.surbs += n }
                 val max = n.toUShort()
                 val env = if (job.after != null) buildFetchAfter(k, max, job.after, surbs, now) else buildFetch(k, max, surbs, now)
                 forward(env, replica, c, FfiSizeClass.LARGE)
@@ -358,12 +350,12 @@ internal class Mailboxes(
         return buildForward(envelope, route.hops, localDelivery(), route.delaysMs, size)
     }
 
-    private fun surbsFor(kind: Kind, job: Job, replica: ByteArray, c: Ctx, n: Int, round: LargeRound? = null): List<ByteArray> = List(n) {
+    private fun surbsFor(kind: Kind, job: Job, replica: ByteArray, c: Ctx, n: Int, round: LargeRound? = null): List<ByteArray> = List(n) { rank ->
         val route = if (c.dev) devRoute(c) else replyRoute(c.nodes, c.gateway, replica, MEAN_DELAY_MS)
         val id = randomBytes(16u)
         val s = createSurb(route.hops, c.inbox, id, route.delaysMs)
         val ttl = if (kind == Kind.SUBSCRIBE) SUBSCRIBE_SECS.toLong() * 1000 else FETCH_SURB_TTL_MS
-        surbs[id.hex()] = SurbCtx(kind, job.box, job.epoch, replica, s.recovery, System.currentTimeMillis() + ttl, round)
+        surbs[id.hex()] = SurbCtx(kind, job.box, job.epoch, replica, s.recovery, System.currentTimeMillis() + ttl, round, rank)
         s.surb
     }
 

@@ -76,11 +76,12 @@ Si l'app se verrouille pendant un dépôt, la photo passe en échec à la sessio
   - `buildFetch`, puis `buildFetchAfter`, avec 16 SURB, dans un paquet LARGE, une réplique à la fois ;
   - chaque morceau revient seul dans une réponse LARGE ;
   - pendant une relève, le débit descendant demandé à la passerelle passe à 10 par seconde (`COVER_RATE`), puis revient au réglage normal.
-- **Curseur** :
-  - les réponses d'un même lot arrivent dans le désordre, à cause des délais du mélange ;
-  - le lot suivant reprend après l'un des `id` du lot, celui du morceau d'index le plus haut ;
-  - un mauvais choix ne fait que renvoyer des doublons, jamais perdre un morceau ;
-  - les doublons sont écartés par index.
+- **Curseur exact** (précision de l'équipe serveur) :
+  - la réplique consomme les SURB dans l'ordre de la liste, en suivant l'ordre de dépôt de la boîte, et un morceau prend un SURB à lui seul ;
+  - chaque réponse revient sur un SURB de rang connu, même dans le désordre ;
+  - le lot suivant reprend après le dernier blob de la réponse de rang le plus élevé : aucun doublon ;
+  - une réponse perdue laisse un trou, que la relève comble en repartant du début, sur la même réplique ou la suivante ;
+  - mesure : une photo de 9 morceaux part en 10 s, avec une seule relève et exactement 9 réponses.
 - **Changement de réplique** : un lot sans morceau nouveau, ou sans réponse en 20 s, fait passer à la réplique suivante.
 - **Fin** : la relève s'arrête dès que tous les index sont là, ou après 90 s sans progrès.
 

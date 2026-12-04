@@ -16,6 +16,7 @@ import org.corekit.forwardRoute
 import org.corekit.localDelivery
 import org.corekit.phoneLoopRoute
 import org.corekit.randomBytes
+import org.corekit.sizes
 import org.corekit.verifyDirectory
 import app.calc.scientific.data.NetworkStatus
 import app.calc.scientific.data.NetworkStatus.Phase
@@ -266,16 +267,18 @@ class MeshClient(
                 }
                 val replica = replicas[r % replicas.size]
                 collector.newBatch()
-                val round = Mailboxes.LargeRound { b -> if (collector.add(b.blob, b.id)) onProgress(collector.count) }
+                val round = LargeRound(LARGE_SURBS) { b, id -> if (collector.add(b, id)) onProgress(collector.count) }
                 mailboxes.fetchLarge(box, epoch.toUInt(), replica, after, round)
                 withTimeoutOrNull(ROUND_TIMEOUT_MS) { round.done.await() }
                 // Les retardataires du lot arrivent encore pendant ce court délai.
                 if (!collector.complete) delay(ROUND_GRACE_MS)
                 if (collector.batchNew > 0) {
                     lastProgress = System.currentTimeMillis()
-                    after = collector.batchCursor()
+                    // Curseur exact (ordre des SURB) ; à défaut, celui du collecteur.
+                    after = round.cursor ?: collector.batchCursor()
                 } else {
-                    // Rien de neuf ici : réplique suivante, depuis le début (les doublons sont écartés).
+                    // Rien de neuf ici (réplique épuisée, ou réponse perdue qui a laissé un trou) :
+                    // réplique suivante, depuis le début (les doublons sont écartés).
                     r++
                     after = null
                 }
@@ -410,6 +413,8 @@ class MeshClient(
         const val LARGE_DOWN_RATE_HZ = 10.0
         const val PUT_LARGE_TIMEOUT_MS = 120_000L
         const val ROUND_TIMEOUT_MS = 20_000L
+        /** SURB par relève LARGE : la limite d'un paquet LARGE. */
+        val LARGE_SURBS: Int by lazy { sizes(FfiSizeClass.LARGE).maxSurbsPerSubscribe.toInt() }
         const val ROUND_GRACE_MS = 1_500L
         /** Relève abandonnée après ce délai sans nouveau morceau. */
         const val FETCH_LARGE_IDLE_MS = 90_000L
