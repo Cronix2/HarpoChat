@@ -16,23 +16,26 @@
   - reconnaissance des contacts, mentions, départ, réglages de l'administrateur.
 - **Livraison** : APK signé publié à chaque fusion dans `main`, README à jour.
 - **Ressenti** : animations sur ressorts (écrans, listes, bulles, boutons).
+- **Photos anonymisées, éditeur (P1)** : détection des visages sur le téléphone, masques d'office, pinceau, caméra intégrée et galerie, image réencodée sans métadonnées.
 
 ## À faire
 
 ### 1. Médias anonymisés (le plus marquant pour le jury)
 
-- **Photos** : détection des visages, et un bouton de masquage façon « spoiler ». Le masquage est irréversible : il est gravé dans la nouvelle image.
+- **Photos** : l'éditeur est fait (P1). Reste l'envoi (P2), ci-dessous.
 - **Audio** : voix transformée, impossible à reconnaître.
 - **Vidéo**, plus tard : visages et voix masqués.
-- **Transport des pièces jointes** : proposé par l'équipe serveur le 2026-12-04, **décision du porteur du projet attendue**.
+- **Transport des pièces jointes (P2)** : décidé le 2026-12-04 (« atténuer »). Le noyau v0.4 et le serveur (E27) sont prêts depuis le 2026-12-04.
   - Morceaux de 32 Ko (paquets LARGE) déposés dans une boîte éphémère.
   - Chiffrement par morceaux fourni par le noyau (`attachmentSeal` et `attachmentOpen`).
   - Côté serveur, un seul ajout : E27, des réponses FETCH en LARGE.
-  - **Point à trancher** : le volume reste visible. Un observateur voit qu'un téléphone envoie un média, mais ni à qui ni quoi. L'équipe serveur recommande de l'atténuer ainsi :
+  - **Volume visible, atténué (décision du 2026-12-04)** : un observateur voit qu'un téléphone envoie un média, mais ni à qui ni quoi. Atténuation retenue :
     - média bourré à un palier fixe (256 Ko, 1 Mo, 4 Mo) ;
     - plafond de 4 Mo ;
     - flux d'envoi séparé, seulement app ouverte ;
     - téléchargement à la demande.
+
+- **Scanner QR** : il passe par ML Kit de Google (services Google), qui envoie des statistiques d'utilisation à Google. À remplacer par un décodeur local si l'on veut supprimer tout échange avec Google.
 
 ### 2. Suppression et captures
 

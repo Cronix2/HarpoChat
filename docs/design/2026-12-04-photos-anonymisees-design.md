@@ -56,6 +56,9 @@ Cette partie est un **choix du développeur**, pris après le vote.
 | **LiteRT (TensorFlow Lite)**, avec le modèle converti une fois pour toutes | **Environ 5 Mo** (archive de 6,2 Mo pour 4 architectures) |
 
 - **Choix : LiteRT**, soit à peu près 25 % de plus sur un APK release d'environ 23 Mo. LiteRT n'ouvre aucune connexion.
+- **Mesure après coup** : l'APK release universel passe de 27,6 Mo (v1.0.15) à 42,6 Mo, soit +15 Mo et non +5 Mo.
+  - Les archives Maven sont compressées, mais l'APK garde les bibliothèques natives non compressées (alignement des pages de 16 Ko). LiteRT y pèse 13,4 Mo pour les trois architectures, dont 4,5 Mo pour arm64.
+  - Un APK limité à arm64, l'architecture des téléphones actuels, pèserait environ 21 Mo, photos comprises.
 - **Conversion** :
   - le modèle `face_detection_yunet_2023mar.onnx` (OpenCV Zoo) est converti en `.tflite` par un script commité, `scripts/convert-yunet.sh`, avec onnx2tf ;
   - le fichier converti est commité dans `app/src/main/assets/` ;

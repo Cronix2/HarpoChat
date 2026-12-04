@@ -187,7 +187,7 @@ private fun MaskCanvas(image: ImageBitmap, noise: ImageBitmap, state: PhotoEditS
         Modifier.fillMaxSize()
             .onSizeChanged { view = it; scale = 0f }
             .semantics { contentDescription = "Photo à masquer. Toucher un visage pour le démasquer, glisser pour masquer." }
-            .pointerInput(state, brushRadius) {
+            .pointerInput(state, brushRadius, fit) {
                 if (state == null) return@pointerInput
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
