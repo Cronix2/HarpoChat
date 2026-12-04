@@ -172,6 +172,7 @@ class PhotoPost(
 
         /** Range une photo annoncée (message et ligne « à télécharger ») ; false si déjà reçue. */
         suspend fun store(db: AppDatabase, threadId: String, sender: String, m: AppMessage.Photo, now: Long): Boolean {
+            if (Deletions.tombstoned(db, threadId, sender, m.id.hex())) return false
             val row = MessageEntity(
                 m.id.hex(), threadId, sender, BODY, minOf(m.sentAt, now), MessageStatus.DELIVERED.code,
                 if (m.ttlSeconds > 0) now + m.ttlSeconds * 1000 else null
