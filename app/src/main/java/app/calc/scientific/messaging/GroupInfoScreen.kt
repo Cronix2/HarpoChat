@@ -40,7 +40,12 @@ import app.calc.scientific.e2e.Crypto
 import app.calc.scientific.e2e.GroupMemberKey
 import app.calc.scientific.e2e.unhex
 import app.calc.scientific.security.Session
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.ui.unit.IntSize
 import app.calc.scientific.ui.Avatar
+import app.calc.scientific.ui.Motion
+import app.calc.scientific.ui.bouncyClickable
 import app.calc.scientific.ui.Chip
 import app.calc.scientific.ui.GroupLabel
 import app.calc.scientific.ui.PrimaryButton
@@ -92,7 +97,8 @@ fun GroupInfoScreen(session: Session, groupId: String, onBack: () -> Unit, onInv
     Column(Modifier.fillMaxSize().background(Palette.Ink)) {
         ScreenHeader(thread?.title.orEmpty(), onBack)
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp),
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding().animateContentSize(Motion.soft(IntSize.VisibilityThreshold))
+                .padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             GroupLabel(if (active.size > 1) "${active.size} membres" else "1 membre")
@@ -165,7 +171,7 @@ fun GroupInfoScreen(session: Session, groupId: String, onBack: () -> Unit, onInv
 private fun MemberRow(name: String, admin: Boolean, contact: Boolean, onClick: (() -> Unit)?) {
     Row(
         Modifier.fillMaxWidth()
-            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .then(if (onClick != null) Modifier.bouncyClickable(role = Role.Button, onClick = onClick) else Modifier)
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)

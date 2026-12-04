@@ -2,6 +2,18 @@
 package app.calc.scientific.messaging
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.background
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -44,6 +56,8 @@ fun ChatRoute(session: Session, threadId: String, onBack: () -> Unit, onOpenGrou
     val members by remember(threadId) { post.groupMembers(threadId) }.collectAsStateWithLifecycle(initialValue = emptyList())
     val summaries by remember { repo.summaries() }.collectAsStateWithLifecycle(initialValue = emptyList())
 
+    var renaming by remember { mutableStateOf(false) }
+
     // Tout message affiché est lu.
     LaunchedEffect(threadId, messages.size) { repo.markThreadRead(threadId) }
 
@@ -76,7 +90,12 @@ fun ChatRoute(session: Session, threadId: String, onBack: () -> Unit, onOpenGrou
             count > 1 -> "$count membres"
             else -> "1 membre"
         },
-        onTitleClick = if (isGroup && group != null) ({ onOpenGroupInfo(threadId) }) else null,
+        // Groupe : la fiche ; contact : le renommer (son nom n'existe que sur ce téléphone).
+        onTitleClick = when {
+            isGroup && group != null -> ({ onOpenGroupInfo(threadId) })
+            !isGroup && thread != null -> ({ renaming = true })
+            else -> null
+        },
         banner = if (!isGroup && invites.isNotEmpty()) ({
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 invites.forEach { inv -> InviteCard(inv, session, onOpenThread) }
@@ -96,6 +115,48 @@ fun ChatRoute(session: Session, threadId: String, onBack: () -> Unit, onOpenGrou
         mentionName = if (isGroup) ({ r -> names[r] }) else null,
         authorOf = if (isGroup) ({ m -> m.sender.removePrefix(GroupMail.SENDER_RANK).toIntOrNull()?.let { names[it] } ?: "Membre" }) else null
     )
+    if (renaming) {
+        thread?.let { t ->
+            RenameContactSheet(t.title, onDismiss = { renaming = false }) { n ->
+                renaming = false
+                session.scope.launch { repo.renameThread(threadId, n) }
+            }
+        }
+    }
+}
+
+/** Renommer un contact : le nom n'est visible que sur ce téléphone (et dans les groupes, pour moi). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RenameContactSheet(current: String, onDismiss: () -> Unit, onRename: (String) -> Unit) {
+    var draft by remember { mutableStateOf(current) }
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Palette.Sheet) {
+        Column(
+            Modifier.navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text("Renommer le contact", style = MaterialTheme.typography.titleLarge)
+            Box(
+                Modifier.fillMaxWidth().heightIn(min = 52.dp).background(Palette.Surface, RoundedCornerShape(16.dp))
+                    .padding(horizontal = 16.dp, vertical = 15.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                BasicTextField(
+                    value = draft,
+                    onValueChange = { if (it.length <= 40) draft = it.replace("\n", " ") },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = Palette.Text),
+                    cursorBrush = SolidColor(Palette.Mint),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            Text(
+                "Ce nom n'est visible que sur ce téléphone. Votre contact ne le voit pas.",
+                style = MaterialTheme.typography.bodySmall, color = Palette.Muted
+            )
+            PrimaryButton("Renommer", { onRename(draft.trim()) }, Modifier.fillMaxWidth(), enabled = draft.isNotBlank() && draft.trim() != current)
+        }
+    }
 }
 
 @Composable

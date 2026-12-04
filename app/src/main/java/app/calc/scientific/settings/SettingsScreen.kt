@@ -70,9 +70,7 @@ fun SettingsScreen(session: Session, appLock: AppLock, onBack: () -> Unit, onCha
     val repo = session.repo
     val scope = rememberCoroutineScope()
     val level = remember { appLock.protectionLevel() }
-    val displayName by repo.settingFlow(ChatRepository.KEY_DISPLAY_NAME).collectAsStateWithLifecycle(initialValue = null)
     val defaultTtl by repo.settingFlow(ChatRepository.KEY_DEFAULT_EPHEMERAL).collectAsStateWithLifecycle(initialValue = null)
-    var editName by remember { mutableStateOf(false) }
     var confirmWipe by remember { mutableStateOf(false) }
     var ttlMenu by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
@@ -127,9 +125,6 @@ fun SettingsScreen(session: Session, appLock: AppLock, onBack: () -> Unit, onCha
                 Check("Aucune sauvegarde hors du téléphone", ok = true)
             }
 
-            Group("Profil") {
-                SettingRow("Nom affiché", displayName ?: "Contact", onClick = { editName = true })
-            }
             Group("Codes") {
                 SettingRow("Code secret et code d'effacement", "Modifier", onClick = onChangeCodes)
             }
@@ -171,12 +166,6 @@ fun SettingsScreen(session: Session, appLock: AppLock, onBack: () -> Unit, onCha
         }
     }
 
-    if (editName) {
-        NameSheet(displayName ?: "", onDismiss = { editName = false }) { name ->
-            editName = false
-            scope.launch(Dispatchers.IO) { repo.putSetting(ChatRepository.KEY_DISPLAY_NAME, name.trim().ifEmpty { "Contact" }) }
-        }
-    }
     if (confirmWipe) {
         WipeSheet(onDismiss = { confirmWipe = false }) {
             confirmWipe = false
@@ -211,32 +200,6 @@ private fun SettingRow(label: String, value: String, onClick: () -> Unit) {
         Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
         Text(value, style = MaterialTheme.typography.bodyMedium, color = Palette.Muted)
         Icon(LineIcons.ChevronRight, null, tint = Palette.Faint, modifier = Modifier.size(16.dp))
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun NameSheet(current: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
-    var name by remember { mutableStateOf(current) }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Palette.Sheet) {
-        NoKeyboardLearning {
-            Column(Modifier.navigationBarsPadding().padding(start = 22.dp, end = 22.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text("Nom affiché", style = MaterialTheme.typography.headlineSmall)
-                Text("Présenté à vos nouveaux contacts dans votre code d'invitation.", style = MaterialTheme.typography.bodyMedium, color = Palette.Muted)
-                Box(Modifier.fillMaxWidth().background(Palette.Surface, RoundedCornerShape(14.dp)).padding(16.dp)) {
-                    if (name.isEmpty()) Text("Contact", style = MaterialTheme.typography.bodyLarge, color = Palette.Faint)
-                    BasicTextField(
-                        value = name,
-                        onValueChange = { name = it.take(32) },
-                        singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = Palette.Text),
-                        cursorBrush = SolidColor(Palette.Mint),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                PrimaryButton("Enregistrer", { onSave(name) }, Modifier.fillMaxWidth())
-            }
-        }
     }
 }
 

@@ -28,6 +28,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import app.calc.scientific.data.THREAD_GROUP
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.ui.unit.IntOffset
+import app.calc.scientific.ui.Motion
+import app.calc.scientific.ui.bouncyClickable
+import app.calc.scientific.ui.pressScale
+import app.calc.scientific.ui.rememberPress
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -96,12 +102,17 @@ fun ConversationsScreen(
                 Header(query, { query = it }, net, onLock, onOpenSettings, onNetwork = { showNetwork = true })
             }
             if (requests.isNotEmpty()) {
-                item(key = "requests") { RequestsBanner(requests.size, onAddContact) }
+                item(key = "requests") { Box(Modifier.animateItem(Motion.soft(), Motion.soft(IntOffset.VisibilityThreshold), Motion.soft())) { RequestsBanner(requests.size, onAddContact) } }
             }
             if (threads.isEmpty()) {
                 item(key = "empty") { EmptyState() }
             } else {
-                items(shown, key = { it.id }) { t -> ThreadRow(t, groupNames[t.id]) { onOpenThread(t.id) } }
+                items(shown, key = { it.id }) { t ->
+                    // Une conversation qui remonte en tête glisse à sa place au lieu de sauter.
+                    Box(Modifier.animateItem(Motion.soft(), Motion.soft(IntOffset.VisibilityThreshold), Motion.soft())) {
+                        ThreadRow(t, groupNames[t.id]) { onOpenThread(t.id) }
+                    }
+                }
                 item(key = "consent") {
                     Text(
                         "Personne ne peut vous écrire sans que vous l'ayez accepté.",
@@ -118,16 +129,22 @@ fun ConversationsScreen(
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            val groupPress = rememberPress()
             ExtendedFloatingActionButton(
                 onClick = onNewGroup,
+                interactionSource = groupPress,
+                modifier = Modifier.pressScale(groupPress),
                 containerColor = Palette.SurfaceHigh,
                 contentColor = Palette.Text,
                 shape = RoundedCornerShape(28.dp),
                 icon = { Icon(LineIcons.Users, null, Modifier.size(20.dp)) },
                 text = { Text("Nouveau groupe", style = MaterialTheme.typography.labelLarge) }
             )
+            val addPress = rememberPress()
             ExtendedFloatingActionButton(
                 onClick = onAddContact,
+                interactionSource = addPress,
+                modifier = Modifier.pressScale(addPress),
                 containerColor = Palette.Mint,
                 contentColor = Palette.OnMint,
                 shape = RoundedCornerShape(28.dp),
@@ -201,7 +218,7 @@ private fun Header(
 private fun ThreadRow(t: ThreadSummary, names: Map<Int, String>?, onClick: () -> Unit) {
     val group = t.kind == THREAD_GROUP
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth().bouncyClickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {

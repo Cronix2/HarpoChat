@@ -91,6 +91,7 @@ class PostOffice(
 
     fun start() {
         mesh.inbound = ::onBlob
+        scope.launch { nameDefaultContacts() }
         scope.launch {
             combine(pairing.invitesFlow(), pairing.outRequestsFlow(), pairing.peersFlow(), groupDao.activeGroupsFlow()) { inv, out, peers, grps ->
                 val now = System.currentTimeMillis()
@@ -174,7 +175,6 @@ class PostOffice(
     suspend fun accept(requestId: String): String? {
         val r = pairing.inRequest(requestId) ?: return null
         val inv = pairing.invite(r.inviteId)?.takeUnless { it.expiresAt <= System.currentTimeMillis() } ?: return null
-        val name = myName()
         val e = Crypto.x25519KeyPair()
         try {
             return ratchets.use {
@@ -184,9 +184,9 @@ class PostOffice(
                     val hello = s.encrypt(HELLO)
                     val myId = account().identityKey()
                     val keys = Pairing.derive(inv.secret, e.private, e.public, r.ePublic, myId, r.identityKey, inviter = true)
-                    val reply = Pairing.sealAccept(inv.secret, r.kB, Pairing.Accept(e.public, myId, hello.body, name))
+                    val reply = Pairing.sealAccept(inv.secret, r.kB, Pairing.Accept(e.public, myId, hello.body, NO_NAME))
                     queue(Pairing.responseBox(inv.secret, r.kB), reply, null)
-                    createPeer(keys, r.name, verified = inv.inPerson, peerIdentity = r.identityKey, session = pickle(s))
+                    createPeer(keys, GroupNames.contactName(r.identityKey), verified = inv.inPerson, peerIdentity = r.identityKey, session = pickle(s))
                     adopt(keys.threadId, s)
                     // Invitation à usage unique : les autres demandes reçues pour elle disparaissent.
                     pairing.deleteInvite(inv.id)
@@ -216,7 +216,6 @@ class PostOffice(
         val inv = Pairing.decode(text) ?: return ImportResult.Error("Ce n'est pas une invitation.")
         if (inv.isExpired()) return ImportResult.Error("Cette invitation a expiré. Demandez-en une nouvelle à votre contact.")
         if (pairing.invite(inv.id) != null) return ImportResult.Error("C'est votre propre invitation.")
-        val name = myName()
         val e = Crypto.x25519KeyPair()
         val kB = Crypto.random(32)
         val now = System.currentTimeMillis()
@@ -228,7 +227,7 @@ class PostOffice(
                 val otk = a.oneTimeKeys().first()
                 a.markKeysAsPublished()
                 saveAccount()
-                val req = Pairing.Request(e.public, kB, a.identityKey(), otk, name)
+                val req = Pairing.Request(e.public, kB, a.identityKey(), otk, NO_NAME)
                 val sas = Pairing.sas(inv.secret, req)
                 pairing.insertOutRequest(
                     OutRequestEntity(inv.id, inv.secret, e.private, e.public, kB, sas, inPerson, now, inv.expiresAt + MAILBOX_TTL_MS)
@@ -398,7 +397,7 @@ class PostOffice(
         pairing.insertInRequest(
             InRequestEntity(
                 Pairing.requestId(inv.secret, r), inv.id, r.ePub, r.kB, r.identityKey, r.oneTimeKey,
-                r.name.ifBlank { "Contact" }, Pairing.sas(inv.secret, r), System.currentTimeMillis()
+                GroupNames.contactName(r.identityKey), Pairing.sas(inv.secret, r), System.currentTimeMillis()
             )
         )
     }
@@ -417,7 +416,7 @@ class PostOffice(
                     }
                     saveAccount()
                     val keys = Pairing.derive(req.secret, req.ePrivate, req.ePublic, a.ePub, acc.identityKey(), a.identityKey, inviter = false)
-                    createPeer(keys, a.name.ifBlank { "Contact" }, verified = req.inPerson, peerIdentity = a.identityKey, session = pickle(inbound.session))
+                    createPeer(keys, GroupNames.contactName(a.identityKey), verified = req.inPerson, peerIdentity = a.identityKey, session = pickle(inbound.session))
                     adopt(keys.threadId, inbound.session)
                     pairing.deleteOutRequest(req.id)
                     keys.threadId
@@ -537,7 +536,17 @@ class PostOffice(
     /** Fin de session : états Olm détruits, clé de sérialisation effacée. */
     fun close() = ratchets.close()
 
-    private suspend fun myName(): String = repo.getSetting(ChatRepository.KEY_DISPLAY_NAME)?.takeIf { it.isNotBlank() } ?: "Contact"
+    /**
+     * Une fois : les contacts Olm encore nommés « Contact » (nom par défaut d'avant) reçoivent leur
+     * nom généré. On peut ensuite les renommer.
+     */
+    private suspend fun nameDefaultContacts() {
+        if (repo.getSetting(KEY_CONTACTS_NAMED) != null) return
+        for (p in pairing.olmPeers()) {
+            if (threads.thread(p.threadId)?.title == "Contact") threads.rename(p.threadId, GroupNames.contactName(p.peerIdentity!!))
+        }
+        repo.putSetting(KEY_CONTACTS_NAMED, "1")
+    }
 
     private companion object {
         const val TAG = "calc.post"
@@ -546,6 +555,13 @@ class PostOffice(
         const val MAILBOX_TTL_MS = MAX_DAYS * 24 * 3600 * 1000L
         /** Le registre des blobs traités couvre leur durée de conservation, plus un jour. */
         const val SEEN_KEEP_MS = (MAX_DAYS + 1) * 24 * 3600 * 1000L
+        /**
+         * Nom envoyé à l'appairage : aucun. Chacun donne au nouveau contact un nom généré, puis le
+         * renomme à sa guise ; personne ne choisit le nom sous lequel il apparaît chez l'autre.
+         */
+        const val NO_NAME = ""
+        const val KEY_CONTACTS_NAMED = "contacts_named_v1"
+
         /** Clair du premier message Olm, envoyé avec l'acceptation. */
         val HELLO = "calc-hello-v1".toByteArray()
 

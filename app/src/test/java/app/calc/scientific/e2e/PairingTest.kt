@@ -111,6 +111,15 @@ class PairingTest {
         assertNotEquals(Pairing.sas(inv.secret, bob), Pairing.sas(inv.secret, swapped))
     }
 
+    @Test fun `demande et acceptation sans nom`() {
+        val inv = Pairing.newInvite(Pairing.QR_TTL_MS)
+        val kB = Crypto.random(32)
+        val r = Pairing.openRequest(inv.secret, Pairing.sealRequest(inv.secret, Pairing.Request(Crypto.x25519KeyPair().public, kB, idB, otkB, "")))!!
+        assertEquals("", r.name)
+        val a = Pairing.openAccept(inv.secret, kB, Pairing.sealAccept(inv.secret, kB, Pairing.Accept(Crypto.x25519KeyPair().public, idA, hello, "")))!!
+        assertEquals("", a.name)
+    }
+
     @Test fun `une demande ne s'ouvre pas avec une autre invitation`() {
         val inv = Pairing.newInvite(Pairing.QR_TTL_MS)
         val other = Pairing.newInvite(Pairing.QR_TTL_MS)

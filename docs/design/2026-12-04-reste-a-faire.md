@@ -1,0 +1,70 @@
+# Ce qui reste à faire
+
+**Date :** 2026-12-04. Liste établie à partir de toutes les décisions du projet, de la plus utile à la plus lointaine.
+
+## Déjà fait
+
+- **Façade** : calculatrice crédible, code secret et code d'effacement choisis au premier lancement, effacement silencieux, verrouillage automatique, captures bloquées.
+- **Contacts** :
+  - ajout seulement par consentement (QR en personne ou invitation à distance, code de contrôle) ;
+  - nom généré à l'ajout, renommable ;
+  - chiffrement Olm à double cliquet.
+- **Réseau** : mesh multi-sauts à 3 nœuds, trafic de couverture, boîtes sans historique au-delà de 7 jours, réception app verrouillée (PUSH en quelques secondes).
+- **Groupes** :
+  - appartenance, générations et noms générés ;
+  - messages par boîte partagée et Megolm ;
+  - reconnaissance des contacts, mentions, départ, réglages de l'administrateur.
+- **Livraison** : APK signé publié à chaque fusion dans `main`, README à jour.
+- **Ressenti** : animations sur ressorts (écrans, listes, bulles, boutons).
+
+## À faire
+
+### 1. Médias anonymisés (le plus marquant pour le jury)
+
+- **Photos** : détection des visages, et un bouton de masquage façon « spoiler ». Le masquage est irréversible : il est gravé dans la nouvelle image.
+- **Audio** : voix transformée, impossible à reconnaître.
+- **Vidéo**, plus tard : visages et voix masqués.
+- **Transport des pièces jointes** : proposé par l'équipe serveur le 2026-12-04, **décision du porteur du projet attendue**.
+  - Morceaux de 32 Ko (paquets LARGE) déposés dans une boîte éphémère.
+  - Chiffrement par morceaux fourni par le noyau (`attachmentSeal` et `attachmentOpen`).
+  - Côté serveur, un seul ajout : E27, des réponses FETCH en LARGE.
+  - **Point à trancher** : le volume reste visible. Un observateur voit qu'un téléphone envoie un média, mais ni à qui ni quoi. L'équipe serveur recommande de l'atténuer ainsi :
+    - média bourré à un palier fixe (256 Ko, 1 Mo, 4 Mo) ;
+    - plafond de 4 Mo ;
+    - flux d'envoi séparé, seulement app ouverte ;
+    - téléchargement à la demande.
+
+### 2. Suppression et captures
+
+- **Suppression d'un message** chez les deux interlocuteurs, et dans un groupe.
+- **Signalement des captures** au contact : les captures sont déjà bloquées. Android 14 permet en plus de détecter une tentative, pour la signaler à l'autre.
+
+### 3. Contacts
+
+- **Vérifier plus tard un contact ajouté à distance** : aujourd'hui, il reste « À vérifier » pour toujours. Il faut un écran pour comparer un code en personne et le marquer vérifié.
+- **Anciens contacts appairés avant Olm** : les inviter à refaire l'ajout, ou les retirer.
+- **Accusés de lecture** (« lu ») : le statut existe, l'envoi non. C'est optionnel : un accusé de lecture renseigne aussi l'autre sur votre activité.
+
+### 4. Réseau et confidentialité
+
+- **Anonymat réel** : il faut des nœuds tenus par au moins deux opérateurs différents. Aujourd'hui, les 3 nœuds tournent sur le Pi d'une seule personne.
+  - Le second nœud racine prévu (VPS) reste à installer.
+  - Puis environ 5 nœuds bénévoles, par parrainage.
+- **Réception app verrouillée** :
+  - proposer l'exclusion de l'optimisation de batterie (mode Doze) ;
+  - relancer le service après un redémarrage du téléphone, ce qui demande la permission de démarrage automatique.
+- Juste après le verrouillage, le temps réel met quelques minutes à revenir (les abonnements repartent à 0,1 paquet/s).
+
+### 5. Groupes, points laissés de côté
+
+- Une simple clé de session reçue déclenche la notification d'arrière-plan sans message à lire.
+- Un invité reste « En attente de l'administrateur » si le groupe s'est rempli entre-temps.
+- Il n'y a pas de transfert du rôle d'administrateur : il ne peut que dissoudre.
+- Une erreur pendant une action de groupe n'est pas affichée à l'écran.
+- **Diffusion** (un expéditeur, des destinataires qui ne se voient pas) : reportée.
+
+### 6. Qualité et livraison
+
+- Faire tourner les tests sur appareil dans la CI : ils passent aujourd'hui à la main, sur l'émulateur.
+- La procédure de signature locale n'est pas documentée. Le fichier de notes du keystore est introuvable sur ce poste ; la CI, elle, signe avec ses secrets.
+- **Option à long terme** : effacement automatique après une longue inactivité.
