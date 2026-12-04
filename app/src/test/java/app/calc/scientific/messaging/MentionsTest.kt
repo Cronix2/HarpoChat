@@ -33,6 +33,17 @@ class MentionsTest {
         assertEquals(listOf(Mentions.Part.Text("fin")), Mentions.parse("fin" + Mentions.MARK))
     }
 
+    @Test fun encode_remplace_les_noms_tapes() {
+        val members = listOf(0 to "Pascal", 3 to "Loutre placide", 4 to "Loutre")
+        val body = Mentions.encode("@Loutre placide et @Loutre, pas @Paul ni Pascal", members)
+        assertEquals(
+            listOf(Mentions.Part.Mention(3), Mentions.Part.Text(" et "), Mentions.Part.Mention(4), Mentions.Part.Text(", pas @Paul ni Pascal")),
+            Mentions.parse(body)
+        )
+        // Le texte affiché chez un autre membre suit ses propres noms.
+        assertEquals("@Hibou ponctuel et @Pascal", Mentions.plain(Mentions.encode("@Loutre placide et @Pascal", members)) { if (it == 3) "Hibou ponctuel" else "Pascal" })
+    }
+
     @Test fun rang_255_accepte() {
         assertEquals(listOf(Mentions.Part.Mention(255)), Mentions.parse(Mentions.token(255)))
     }

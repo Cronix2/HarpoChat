@@ -41,6 +41,19 @@ object Mentions {
         return parts
     }
 
+    /**
+     * Texte tapé → texte envoyé : chaque « @Nom » qui correspond au nom d'un membre tel que je le
+     * vois devient le marqueur de son rang. Les noms les plus longs passent d'abord (« @Loutre
+     * placide » avant « @Loutre »).
+     */
+    fun encode(text: String, members: List<Pair<Int, String>>): String {
+        var out = text
+        for ((rank, name) in members.filter { it.second.isNotBlank() }.sortedByDescending { it.second.length }) {
+            out = out.replace("@$name", token(rank))
+        }
+        return out
+    }
+
     /** Texte lisible (aperçus, notifications) : chaque mention devient « @Nom ». */
     fun plain(body: String, nameOf: (Int) -> String?): String =
         parse(body).joinToString("") { p ->
