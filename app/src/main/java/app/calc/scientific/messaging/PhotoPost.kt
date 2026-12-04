@@ -82,16 +82,7 @@ class PhotoPost(
     }
 
     /** Photo annoncée par un contact ou un membre : à appeler dans la transaction du message reçu. */
-    suspend fun receive(threadId: String, sender: String, m: AppMessage.Photo): Boolean {
-        val now = clock()
-        val row = MessageEntity(
-            m.id.hex(), threadId, sender, BODY, minOf(m.sentAt, now), MessageStatus.DELIVERED.code,
-            if (m.ttlSeconds > 0) now + m.ttlSeconds * 1000 else null
-        )
-        if (messages.insertIfAbsent(row) == -1L) return false
-        attachments.insert(AttachmentEntity(row.id, threadId, m.secret, m.epoch, m.key, m.bucket, m.length, m.width, m.height, ATT_REMOTE, null, now))
-        return true
-    }
+    suspend fun receive(threadId: String, sender: String, m: AppMessage.Photo): Boolean = store(db, threadId, sender, m, clock())
 
     /** Télécharge une photo reçue (à la demande). */
     fun download(messageId: String): Job = scope.launch {
@@ -178,6 +169,17 @@ class PhotoPost(
         const val BODY = "Photo"
         /** Redépôts des morceaux manquants avant d'abandonner. */
         const val MAX_REPUTS = 2
+
+        /** Range une photo annoncée (message et ligne « à télécharger ») ; false si déjà reçue. */
+        suspend fun store(db: AppDatabase, threadId: String, sender: String, m: AppMessage.Photo, now: Long): Boolean {
+            val row = MessageEntity(
+                m.id.hex(), threadId, sender, BODY, minOf(m.sentAt, now), MessageStatus.DELIVERED.code,
+                if (m.ttlSeconds > 0) now + m.ttlSeconds * 1000 else null
+            )
+            if (db.messageDao().insertIfAbsent(row) == -1L) return false
+            db.attachmentDao().insert(AttachmentEntity(row.id, threadId, m.secret, m.epoch, m.key, m.bucket, m.length, m.width, m.height, ATT_REMOTE, null, now))
+            return true
+        }
 
         fun core(bucket: Int): AttachmentBucket = when (bucket) {
             AppMessage.Photo.BUCKET_256K -> AttachmentBucket.K256

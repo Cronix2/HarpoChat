@@ -30,7 +30,7 @@ import org.corekit.InboundGroupSession
  * L'appelant tient la transaction et le verrou des états chiffrés ([Ratchets]).
  */
 class GroupMail(
-    db: AppDatabase,
+    private val db: AppDatabase,
     private val pickleKey: ByteArray,
     private val clock: () -> Long = System::currentTimeMillis
 ) {
@@ -85,7 +85,8 @@ class GroupMail(
     private suspend fun myTags(gid: ByteArray): List<ByteArray> = pairing.olmPeers().map { GroupEnvelope.recogTag(it.keyOut, gid) }
 
     /** Blobs à déposer dans la boîte courante pour envoyer [m] dans le groupe [groupId]. */
-    suspend fun compose(groupId: String, m: AppMessage.Text): List<ByteArray> {
+    suspend fun compose(groupId: String, m: AppMessage): List<ByteArray> {
+        require(m is AppMessage.Text || m is AppMessage.Photo)
         val g = groups.group(groupId)?.takeIf { it.state == GROUP_ACTIVE && it.myRank >= 0 } ?: return emptyList()
         val now = clock()
         val keys = GroupEnvelope.keys(g.id.unhex(), g.secret)
@@ -176,7 +177,9 @@ class GroupMail(
             if (seen.seen(key)) return true
             val now = clock()
             seen.markSeen(SeenBlobEntity(key, now))
-            val m = AppMessage.decode(dec.plaintext) as? AppMessage.Text ?: return true
+            val decoded = AppMessage.decode(dec.plaintext)
+            if (decoded is AppMessage.Photo) { PhotoPost.store(db, g.id, "$SENDER_RANK${rank}", decoded, now); return true }
+            val m = decoded as? AppMessage.Text ?: return true
             messages.insertIfAbsent(
                 MessageEntity(
                     m.id.hex(), g.id, "$SENDER_RANK${rank}", m.body, minOf(m.sentAt, now), MessageStatus.DELIVERED.code,

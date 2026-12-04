@@ -19,7 +19,13 @@ import org.corekit.randomBytes
 import org.corekit.verifyDirectory
 import app.calc.scientific.data.NetworkStatus
 import app.calc.scientific.data.NetworkStatus.Phase
+import app.calc.scientific.messaging.ChunkCollector
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -56,7 +62,7 @@ class MeshClient(
     private val upRateHz: Double = CoverSchedule.UP_RATE_FOREGROUND_HZ,
     /** Une moitié des leurres sont des loops ; sinon, tous des drops. */
     private val loopCover: Boolean = true
-) {
+) : LargeTransport {
     /** Silence au-delà duquel le lien est jugé mort : 8 intervalles moyens, 20 s au moins. */
     private val silenceLimitMs = maxOf(20_000L, (8_000 / downRateHz).toLong())
 
@@ -77,7 +83,13 @@ class MeshClient(
 
     /** Blobs reçus dans une boîte surveillée. L'ACK part quand le traitement a réussi. */
     @Volatile var inbound: (suspend (box: ByteArray, blob: ByteArray) -> Unit)? = null
-    private val mailboxes = Mailboxes { box, blob -> inbound?.invoke(box, blob) ?: error("aucun destinataire") }
+    private val largeSignal = Channel<Unit>(Channel.CONFLATED)
+    private val mailboxes = Mailboxes(
+        inbound = { box, blob -> inbound?.invoke(box, blob) ?: error("aucun destinataire") },
+        onLargeQueued = { largeSignal.trySend(Unit) }
+    )
+    /** Relèves LARGE en cours : tant qu'il y en a, la passerelle descend au débit rapide. */
+    private val boosts = AtomicInteger(0)
 
     /** Boîtes à surveiller (abonnement temps réel et relève). */
     fun setWatches(list: List<Watch>) = mailboxes.setWatches(list)
@@ -154,12 +166,13 @@ class MeshClient(
         Log.d(TAG, "lien établi vers ${l.endpoint}, débits $downRateHz / $upRateHz")
         val inbox = randomBytes(32u)
         l.send(FfiFrameKind.REGISTER_INBOX, inbox)
-        l.send(FfiFrameKind.COVER_RATE, coverRateBody(downRateHz))
+        l.send(FfiFrameKind.COVER_RATE, coverRateBody(currentDownRate()))
         l.send(FfiFrameKind.DIRECTORY_REQ, ByteArray(0))
         directoryAt = System.currentTimeMillis()
         publish(l)
 
         launch { uplink(l, inbox) }
+        launch { largeUplink(l) }
         launch { watchdog(l) }
         receive(l, rootIds, inbox) // rend la main (ou lève) quand le lien tombe
         throw LinkException("lien fermé par le nœud")
@@ -214,6 +227,73 @@ class MeshClient(
             else l.send(FfiFrameKind.PADDING, ByteArray(0))
         }
     }
+
+    /**
+     * Flux LARGE des pièces jointes, séparé du flux à rythme constant : il n'émet que pendant un
+     * envoi ou une relève, à [LARGE_RATE_HZ] en moyenne. Le volume se voit (décision du porteur du
+     * projet, atténuée par les paliers), le reste du trafic garde son rythme.
+     */
+    private suspend fun largeUplink(l: NodeLink) {
+        while (true) {
+            val packet = mailboxes.nextLargePacket()
+            if (packet == null) { largeSignal.receive(); continue }
+            l.send(FfiFrameKind.SPHINX, packet, FfiSizeClass.LARGE)
+            delay(CoverSchedule.nextDelayMs(LARGE_RATE_HZ, rnd.nextDouble()))
+        }
+    }
+
+    // ---------------------------------------------------------------- pièces jointes
+
+    override suspend fun putLarge(box: ByteArray, epoch: Long, blobs: List<ByteArray>) {
+        if (blobs.isEmpty()) return
+        val left = AtomicInteger(blobs.size)
+        val all = CompletableDeferred<Unit>()
+        blobs.forEach { b -> mailboxes.putLarge(box, epoch.toUInt(), b) { if (left.decrementAndGet() == 0) all.complete(Unit) } }
+        withTimeout(PUT_LARGE_TIMEOUT_MS) { all.await() }
+    }
+
+    override suspend fun fetchLarge(box: ByteArray, epoch: Long, collector: ChunkCollector, onProgress: (Int) -> Unit): Boolean {
+        boost(+1)
+        try {
+            var lastProgress = System.currentTimeMillis()
+            var replicas: List<ByteArray> = emptyList()
+            var r = 0
+            var after: ByteArray? = null
+            while (!collector.complete && System.currentTimeMillis() - lastProgress < FETCH_LARGE_IDLE_MS) {
+                if (replicas.isEmpty()) {
+                    replicas = mailboxes.replicasOf(box, epoch.toUInt()).orEmpty()
+                    if (replicas.isEmpty()) { delay(1_000); continue }
+                }
+                val replica = replicas[r % replicas.size]
+                collector.newBatch()
+                val round = Mailboxes.LargeRound { b -> if (collector.add(b.blob, b.id)) onProgress(collector.count) }
+                mailboxes.fetchLarge(box, epoch.toUInt(), replica, after, round)
+                withTimeoutOrNull(ROUND_TIMEOUT_MS) { round.done.await() }
+                // Les retardataires du lot arrivent encore pendant ce court délai.
+                if (!collector.complete) delay(ROUND_GRACE_MS)
+                if (collector.batchNew > 0) {
+                    lastProgress = System.currentTimeMillis()
+                    after = collector.batchCursor()
+                } else {
+                    // Rien de neuf ici : réplique suivante, depuis le début (les doublons sont écartés).
+                    r++
+                    after = null
+                }
+            }
+            return collector.complete
+        } finally {
+            boost(-1)
+        }
+    }
+
+    /** Débit descendant rapide pendant une relève LARGE, normal sinon. */
+    private fun boost(delta: Int) {
+        val before = boosts.getAndAdd(delta)
+        val after = before + delta
+        if ((before == 0) != (after == 0)) link?.send(FfiFrameKind.COVER_RATE, coverRateBody(currentDownRate()))
+    }
+
+    private fun currentDownRate(): Double = if (boosts.get() > 0) maxOf(downRateHz, LARGE_DOWN_RATE_HZ) else downRateHz
 
     /** Vivacité du lien, pertes des loops, rafraîchissement de l'annuaire. */
     private suspend fun watchdog(l: NodeLink) {
@@ -324,6 +404,15 @@ class MeshClient(
         /** Descripteurs valables 24 h, clés Sphinx tournantes : on rafraîchit bien avant. */
         const val DIRECTORY_REFRESH_MS = 60 * 60 * 1000L
         const val MAX_BACKOFF_MS = 60_000L
+        /** Flux LARGE : paquets par seconde en moyenne (la passerelle en admet 50). */
+        const val LARGE_RATE_HZ = 10.0
+        /** Débit descendant demandé pendant une relève LARGE (plafond de la passerelle). */
+        const val LARGE_DOWN_RATE_HZ = 10.0
+        const val PUT_LARGE_TIMEOUT_MS = 120_000L
+        const val ROUND_TIMEOUT_MS = 20_000L
+        const val ROUND_GRACE_MS = 1_500L
+        /** Relève abandonnée après ce délai sans nouveau morceau. */
+        const val FETCH_LARGE_IDLE_MS = 90_000L
     }
 }
 

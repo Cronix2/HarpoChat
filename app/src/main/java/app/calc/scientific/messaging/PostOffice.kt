@@ -70,6 +70,9 @@ class PostOffice(
     private val groups = GroupOffice(groupDao, threads)
     private val groupMail = GroupMail(db, pickleKey)
 
+    /** Photos : dépôt et relève des morceaux, puis message chiffré qui porte la clé. */
+    val photos = PhotoPost(db, scope, mesh, ::sendPhoto)
+
     val incomingRequests: Flow<List<InRequestEntity>> = pairing.inRequestsFlow()
     val outgoingRequests: Flow<List<OutRequestEntity>> = pairing.outRequestsFlow()
 
@@ -91,6 +94,7 @@ class PostOffice(
 
     fun start() {
         mesh.inbound = ::onBlob
+        scope.launch { photos.recover() }
         scope.launch { nameDefaultContacts() }
         scope.launch {
             combine(pairing.invitesFlow(), pairing.outRequestsFlow(), pairing.peersFlow(), groupDao.activeGroupsFlow()) { inv, out, peers, grps ->
@@ -363,6 +367,28 @@ class PostOffice(
         }
     }
 
+    /**
+     * Message d'une photo dont les morceaux sont vérifiés : par Olm au contact, ou par Megolm dans
+     * le groupe. Il passe à « envoyé » au départ, comme un texte. Fil de démonstration : local.
+     */
+    private suspend fun sendPhoto(threadId: String, messageId: String, m: AppMessage.Photo) {
+        ratchets.use {
+            db.withTransaction {
+                if (threads.thread(threadId)?.kind == THREAD_GROUP) {
+                    val g = groupDao.group(threadId) ?: return@withTransaction
+                    val blobs = groupMail.compose(threadId, m)
+                    if (blobs.isEmpty()) return@withTransaction
+                    val box = GroupEnvelope.keys(g.id.unhex(), g.secret).box
+                    val now = System.currentTimeMillis()
+                    blobs.forEachIndexed { i, b -> queue(box, b, if (i == blobs.lastIndex) messageId else null, now + i) }
+                } else {
+                    val peer = pairing.peer(threadId) ?: return@withTransaction messages.raiseStatus(messageId, MessageStatus.SENT.code)
+                    queue(peer.boxOut, seal(peer, m), messageId)
+                }
+            }
+        }
+    }
+
     /** Chiffre [m] pour [peer] : session Olm sous enveloppe, ou ancien chiffrement. À appeler dans [Ratchets.use]. */
     private suspend fun Ratchets.seal(peer: PeerEntity, m: AppMessage): ByteArray {
         val s = session(peer.threadId) ?: return PairCipher(peer.keyOut, peer.keyIn).seal(m)
@@ -483,6 +509,9 @@ class PostOffice(
                 if (messages.insertIfAbsent(row) != -1L) {
                     queue(peer.boxOut, seal(peer, AppMessage.Receipt(listOf(m.id))), null)
                 }
+            }
+            is AppMessage.Photo -> if (photos.receive(peer.threadId, "peer", m)) {
+                queue(peer.boxOut, seal(peer, AppMessage.Receipt(listOf(m.id))), null)
             }
             is AppMessage.Receipt -> m.ids.forEach { messages.raiseStatus(it.hex(), MessageStatus.DELIVERED.code) }
             // Contrôle de groupe : seulement d'un contact Olm (l'ancien chiffrement n'a pas de confidentialité persistante).

@@ -51,10 +51,10 @@ class NodeLink private constructor(
     /** Instant (ms) du dernier message reçu, trames de bourrage comprises : sert à la vivacité. */
     @Volatile var lastRxAt = System.currentTimeMillis(); private set
 
-    /** Envoie une trame de lien de petite classe. Thread-safe (OkHttp met en file). */
-    fun send(kind: FfiFrameKind, body: ByteArray): Boolean {
+    /** Envoie une trame de lien, petite par défaut (LARGE : pièces jointes). Thread-safe (OkHttp met en file). */
+    fun send(kind: FfiFrameKind, body: ByteArray, size: FfiSizeClass = FfiSizeClass.SMALL): Boolean {
         if (closed) return false
-        val frame = encodeFrame(kind, body, FfiSizeClass.SMALL)
+        val frame = encodeFrame(kind, body, size)
         val ct = synchronized(transport) { transport.encrypt(frame) }
         return ws.send(ct.toByteString())
     }
