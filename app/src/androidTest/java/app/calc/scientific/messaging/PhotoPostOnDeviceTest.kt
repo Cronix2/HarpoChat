@@ -1,0 +1,161 @@
+// SPDX-License-Identifier: MIT
+package app.calc.scientific.messaging
+
+import androidx.room.Room
+import androidx.room.withTransaction
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import app.calc.scientific.data.ATT_DOWNLOAD_FAILED
+import app.calc.scientific.data.ATT_READY
+import app.calc.scientific.data.ATT_REMOTE
+import app.calc.scientific.data.ATT_SENT
+import app.calc.scientific.data.ATT_UPLOADING
+import app.calc.scientific.data.ATT_UPLOAD_FAILED
+import app.calc.scientific.data.AppDatabase
+import app.calc.scientific.data.ThreadEntity
+import app.calc.scientific.e2e.AppMessage
+import app.calc.scientific.net.LargeTransport
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.first
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.corekit.attachmentChunkIndex
+import java.security.MessageDigest
+import java.util.Random
+
+/** Envoi et réception d'une photo avec le vrai noyau, entre deux bases, par un transport factice. */
+@RunWith(AndroidJUnit4::class)
+class PhotoPostOnDeviceTest {
+    private val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+    private val dbA = Room.inMemoryDatabaseBuilder(ctx, AppDatabase::class.java).build()
+    private val dbB = Room.inMemoryDatabaseBuilder(ctx, AppDatabase::class.java).build()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** Boîtes du mesh simulé : morceaux par boîte. [drop] perd au premier dépôt les index donnés. */
+    private class FakeMesh(var drop: Set<Int> = emptySet(), var tamper: Boolean = false, var dropForever: Boolean = false) : LargeTransport {
+        val boxes = HashMap<String, MutableList<ByteArray>>()
+        var puts = 0
+        override suspend fun putLarge(box: ByteArray, epoch: Long, blobs: List<ByteArray>) {
+            puts++
+            val list = boxes.getOrPut(box.toList().toString() + epoch) { ArrayList() }
+            for (b in blobs) {
+                val i = attachmentChunkIndex(b).toInt()
+                if (i in drop && (puts == 1 || dropForever)) continue
+                list += if (tamper) b.copyOf().also { it[it.size - 20] = (it[it.size - 20].toInt() xor 1).toByte() } else b
+            }
+        }
+        override suspend fun fetchLarge(box: ByteArray, epoch: Long, collector: ChunkCollector, onProgress: (Int) -> Unit): Boolean {
+            boxes[box.toList().toString() + epoch].orEmpty().forEachIndexed { n, b -> collector.add(b, ByteArray(16) { n.toByte() }); onProgress(collector.count) }
+            return collector.complete
+        }
+    }
+
+    private val sent = ArrayList<Pair<String, AppMessage.Photo>>()
+    private fun post(db: AppDatabase, mesh: FakeMesh) = PhotoPost(db, scope, mesh, { threadId, _, m -> sent += threadId to m })
+
+    private fun jpeg(size: Int) = ByteArray(size).also { Random(size.toLong()).nextBytes(it) }
+
+    @After fun close() { scope.cancel(); dbA.close(); dbB.close() }
+
+    private suspend fun thread(db: AppDatabase) = db.threadDao().insertIfAbsent(ThreadEntity(id = "fil", title = "Bob", verified = true, ephemeralSeconds = 0))
+
+    @Test fun photo_envoyee_puis_telechargee() = runBlocking {
+        thread(dbA); thread(dbB)
+        val mesh = FakeMesh()
+        val data = jpeg(340_000)
+        val a = post(dbA, mesh)
+        val id = a.send("fil", data, 1600, 1200).let { (id, job) -> job.join(); id }
+        assertEquals(ATT_SENT, dbA.attachmentDao().get(id)!!.state)
+        val (threadId, photo) = sent.single()
+        assertEquals("fil", threadId)
+        assertEquals(AppMessage.Photo.BUCKET_1M, photo.bucket)
+        assertEquals(340_000, photo.length)
+        // Chez l'expéditeur, la photo reste affichable.
+        assertArrayEquals(data, dbA.attachmentDao().data(id))
+
+        val b = post(dbB, mesh)
+        dbB.runInTransactionSuspend { b.receive("fil", "peer", photo) }
+        assertEquals(ATT_REMOTE, dbB.attachmentDao().get(id)!!.state)
+        assertEquals("Photo", dbB.messageDao().messagesFlow("fil").first().single().body)
+        b.download(id).join()
+        assertEquals(ATT_READY, dbB.attachmentDao().get(id)!!.state)
+        assertArrayEquals(data, dbB.attachmentDao().data(id))
+    }
+
+    @Test fun morceau_perdu_redepose() = runBlocking {
+        thread(dbA)
+        val mesh = FakeMesh(drop = setOf(3, 7))
+        val (id, job) = post(dbA, mesh).send("fil", jpeg(100_000), 800, 600)
+        job.join()
+        assertEquals(ATT_SENT, dbA.attachmentDao().get(id)!!.state)
+        assertEquals(2, mesh.puts)
+        assertEquals(1, sent.size)
+    }
+
+    @Test fun morceau_toujours_absent_le_message_ne_part_pas() = runBlocking {
+        thread(dbA)
+        val mesh = FakeMesh(drop = setOf(0), dropForever = true)
+        val (id, job) = post(dbA, mesh).send("fil", jpeg(100_000), 800, 600)
+        job.join()
+        assertEquals(ATT_UPLOAD_FAILED, dbA.attachmentDao().get(id)!!.state)
+        assertTrue(sent.isEmpty())
+    }
+
+    @Test fun morceau_modifie_refuse() = runBlocking {
+        thread(dbA); thread(dbB)
+        val mesh = FakeMesh()
+        val (id, job) = post(dbA, mesh).send("fil", jpeg(50_000), 400, 300)
+        job.join()
+        // Un nœud malveillant modifie les morceaux après coup.
+        mesh.boxes.values.forEach { l -> l.replaceAll { b -> b.copyOf().also { it[it.size - 20] = (it[it.size - 20].toInt() xor 1).toByte() } } }
+        val b = post(dbB, mesh)
+        dbB.runInTransactionSuspend { b.receive("fil", "peer", sent.single().second) }
+        b.download(id).join()
+        assertEquals(ATT_DOWNLOAD_FAILED, dbB.attachmentDao().get(id)!!.state)
+        assertNull(dbB.attachmentDao().data(id))
+    }
+
+    @Test fun envoi_interrompu_par_le_verrouillage_passe_en_echec() = runBlocking {
+        thread(dbA)
+        // Session précédente coupée en plein dépôt : la ligne est restée « en cours ».
+        val id = "0011"
+        dbA.messageDao().insert(app.calc.scientific.data.MessageEntity(id, "fil", "me", "Photo", 1, 0))
+        dbA.attachmentDao().insert(app.calc.scientific.data.AttachmentEntity(id, "fil", ByteArray(32), 1, ByteArray(32), 0, 1000, 10, 10, ATT_UPLOADING, jpeg(1000), 1))
+        post(dbA, FakeMesh()).recover()
+        assertEquals(ATT_UPLOAD_FAILED, dbA.attachmentDao().get(id)!!.state)
+    }
+
+    @Test fun vecteurs_du_noyau() {
+        val json = JSONObject(InstrumentationRegistry.getInstrumentation().context.assets.open("core-vectors/attachment-v1.json").bufferedReader().readText())
+        val vectors = json.getJSONArray("vectors")
+        for (i in 0 until vectors.length()) {
+            val v = vectors.getJSONObject(i)
+            val bucket = org.corekit.AttachmentBucket.valueOf(v.getString("bucket"))
+            assertEquals(v.getInt("chunk_count"), org.corekit.attachmentChunkCount(v.getLong("plaintext_len").toULong(), bucket).toInt())
+            val shas = v.getJSONArray("chunk_sha256")
+            assertEquals(v.getInt("chunk_count"), shas.length())
+            // Morceaux complets fournis (cas de 1 000 o) : index lu dans l'en-tête, empreinte, taille.
+            for ((field, expectedIndex) in listOf("first_chunk" to 0, "last_chunk" to shas.length() - 1)) {
+                if (!v.has(field)) continue
+                val blob = hex(v.getString(field))
+                assertEquals(json.getInt("chunk_blob_len"), blob.size)
+                assertEquals(expectedIndex, attachmentChunkIndex(blob).toInt())
+                assertEquals(shas.getString(expectedIndex), MessageDigest.getInstance("SHA-256").digest(blob).joinToString("") { "%02x".format(it) })
+            }
+        }
+    }
+
+    private fun hex(s: String) = ByteArray(s.length / 2) { s.substring(2 * it, 2 * it + 2).toInt(16).toByte() }
+}
+
+private suspend fun AppDatabase.runInTransactionSuspend(block: suspend () -> Unit) = withTransaction { block() }
