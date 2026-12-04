@@ -15,6 +15,8 @@ import kotlin.math.min
  */
 object MaskBaker {
     const val GRAIN = 6
+    /** Plafond de la photo encodée : le palier de 1 Mo des pièces jointes. */
+    const val MAX_BYTES = 1 shl 20
 
     /** Le pixel (x, y), pris en son centre, est-il sous le masque ? */
     fun covers(m: Mask, x: Int, y: Int): Boolean {

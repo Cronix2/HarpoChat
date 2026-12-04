@@ -133,6 +133,9 @@ android {
         compose = true
         buildConfig = true
     }
+
+    // Le modèle de détection est lu en mémoire tel quel.
+    androidResources { noCompress += "tflite" }
 }
 
 dependencies {
@@ -176,6 +179,16 @@ dependencies {
 
     // ---------- Chiffrement de bout en bout : X25519, HKDF, Ed25519 (API légère, licence MIT) ----------
     implementation("org.bouncycastle:bcprov-jdk18on:1.78.1")
+
+    // ---------- Photos anonymisées : détection des visages sur l'appareil, caméra intégrée ----------
+    // LiteRT (TensorFlow Lite) exécute YuNet hors ligne : aucune connexion, contrairement à ML Kit.
+    implementation("com.google.ai.edge.litert:litert:1.4.2")
+    val cameraxVersion = "1.4.2"
+    implementation("androidx.camera:camera-core:$cameraxVersion")
+    implementation("androidx.camera:camera-camera2:$cameraxVersion")
+    implementation("androidx.camera:camera-lifecycle:$cameraxVersion")
+    implementation("androidx.camera:camera-view:$cameraxVersion")
+    implementation("androidx.exifinterface:exifinterface:1.4.1")
 
     // ---------- Tests ----------
     testImplementation(libs.junit)
