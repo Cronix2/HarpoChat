@@ -128,8 +128,15 @@ fun ChatScreen(
     mentionName: ((Int) -> String?)? = null,
     /** Photo anonymisée : caméra intégrée ou galerie (null : indisponible). */
     onCamera: (() -> Unit)? = null,
-    onGallery: (() -> Unit)? = null
+    onGallery: (() -> Unit)? = null,
+    /** Photo d'un message (null : message texte). */
+    photoOf: (String) -> PhotoUi? = { null },
+    /** Appui sur une photo qui n'est pas prête : télécharger ou renvoyer. */
+    onPhotoAction: (String) -> Unit = {},
+    /** JPEG d'une photo disponible sur ce téléphone. */
+    loadPhoto: suspend (String) -> ByteArray? = { null }
 ) {
+    var viewing by remember { mutableStateOf<String?>(null) }
     // Valeur avec sélection : choisir une mention replace le curseur en fin de texte.
     var field by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
     val draft = field.text
@@ -153,7 +160,9 @@ fun ChatScreen(
                 items(messages, key = { it.id }) { m ->
                     // Une bulle arrive en fondu et pousse les autres avec un léger ressort.
                     Box(Modifier.animateItem(Motion.soft(), Motion.soft(IntOffset.VisibilityThreshold), Motion.soft())) {
-                        Bubble(m, if (m.isMine) null else authorOf?.invoke(m), mentionName)
+                        Bubble(m, if (m.isMine) null else authorOf?.invoke(m), mentionName, photoOf(m.id), loadPhoto) { p ->
+                            if (p.state == PhotoState.READY) viewing = m.id else onPhotoAction(m.id)
+                        }
                     }
                 }
             }
@@ -184,6 +193,7 @@ fun ChatScreen(
             }
         }
     }
+    viewing?.let { id -> PhotoViewer(id, loadPhoto) { viewing = null } }
     if (showAttach) AttachSheet(
         onDismiss = { showAttach = false },
         onCamera = onCamera?.let { f -> { showAttach = false; f() } },
@@ -296,7 +306,14 @@ private fun TrustLine(verified: Boolean) {
 }
 
 @Composable
-private fun Bubble(m: ChatMsg, author: String? = null, mentionName: ((Int) -> String?)? = null) {
+private fun Bubble(
+    m: ChatMsg,
+    author: String? = null,
+    mentionName: ((Int) -> String?)? = null,
+    photo: PhotoUi? = null,
+    loadPhoto: suspend (String) -> ByteArray? = { null },
+    onPhotoTap: (PhotoUi) -> Unit = {}
+) {
     val shape = if (m.isMine) RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp) else RoundedCornerShape(20.dp, 20.dp, 20.dp, 6.dp)
     Box(Modifier.fillMaxWidth(), contentAlignment = if (m.isMine) Alignment.CenterEnd else Alignment.CenterStart) {
         Column(
@@ -308,7 +325,9 @@ private fun Bubble(m: ChatMsg, author: String? = null, mentionName: ((Int) -> St
         ) {
             if (author != null) Text(author, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), color = Palette.Mint)
             val textColor = if (m.isMine) Palette.MintText.copy(alpha = 0.95f) else Palette.Text
-            if (mentionName == null) {
+            if (photo != null) {
+                PhotoContent(m.id, photo, m.isMine, loadPhoto) { onPhotoTap(photo) }
+            } else if (mentionName == null) {
                 Text(m.text, style = MaterialTheme.typography.bodyMedium, color = textColor)
             } else {
                 Text(withMentions(m.text, mentionName), style = MaterialTheme.typography.bodyMedium, color = textColor)

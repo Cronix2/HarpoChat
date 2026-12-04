@@ -79,7 +79,7 @@ private const val MAX_ZOOM = 6f
  * Tout se passe en mémoire ; l'envoi arrive avec le transport des pièces jointes.
  */
 @Composable
-fun PhotoEditorScreen(draft: PhotoDraft<Bitmap>, onClose: () -> Unit) {
+fun PhotoEditorScreen(draft: PhotoDraft<Bitmap>, onClose: () -> Unit, onSend: (Bitmap, List<Mask>) -> Unit) {
     BackHandler(onBack = onClose)
     val photo = draft.image
     if (photo == null) {
@@ -134,12 +134,8 @@ fun PhotoEditorScreen(draft: PhotoDraft<Bitmap>, onClose: () -> Unit) {
                 BrushChoice("Fin", !large) { large = false }
                 BrushChoice("Large", large) { large = true }
             }
-            PrimaryButton("Envoyer", onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth(), icon = LineIcons.Send)
-            Text(
-                "L'envoi des photos arrive avec la prochaine version du réseau.",
-                style = MaterialTheme.typography.bodySmall, color = Palette.Faint,
-                modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center
-            )
+            // Actif une fois les visages trouvés : ils partent masqués, jamais avant la détection.
+            PrimaryButton("Envoyer", onClick = { state?.let { onSend(photo, it.masks()) } }, enabled = state != null, modifier = Modifier.fillMaxWidth(), icon = LineIcons.Send)
         }
     }
 }

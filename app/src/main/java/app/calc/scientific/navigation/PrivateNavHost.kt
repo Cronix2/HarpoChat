@@ -23,6 +23,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import app.calc.scientific.media.CameraScreen
 import app.calc.scientific.media.PhotoEditorScreen
 import app.calc.scientific.media.PhotoLoader
+import app.calc.scientific.media.MaskBaker
+import app.calc.scientific.media.render
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -134,7 +136,24 @@ fun PrivateNavHost(session: Session, appLock: AppLock) {
             )
         }
         composable(Routes.PHOTO, arguments = listOf(navArgument("threadId") { type = NavType.StringType })) {
-            PhotoEditorScreen(session.photo, onClose = { session.photo.clear(); nav.popBackStack() })
+            // Un seul retour : vider le brouillon fait se refermer l'éditeur pendant son animation de sortie.
+            fun leave() {
+                if (nav.currentDestination?.route == Routes.PHOTO) nav.popBackStack()
+                session.photo.clear()
+            }
+            PhotoEditorScreen(
+                session.photo,
+                onClose = ::leave,
+                onSend = { bitmap, masks ->
+                    val threadId = session.photo.threadId
+                    // Gravure et envoi dans la portée de session : ils survivent à la navigation, pas au verrouillage.
+                    if (threadId != null) session.scope.launch {
+                        val jpeg = withContext(Dispatchers.Default) { MaskBaker.render(bitmap, masks) }
+                        runCatching { session.post.photos.send(threadId, jpeg, bitmap.width, bitmap.height) }
+                    }
+                    leave()
+                }
+            )
         }
         composable(Routes.NEW_GROUP) {
             NewGroupScreen(session, groupId = null, onBack = { nav.popBackStack() }) { id ->
