@@ -161,6 +161,8 @@ const val GROUP_ACTIVE = 0
 const val GROUP_PENDING = 1
 const val GROUP_REMOVED = 2
 const val GROUP_DISSOLVED = 3
+/** J'ai quitté le groupe de moi-même. */
+const val GROUP_LEFT = 4
 
 /** Un groupe dont je suis membre ou administrateur, et sa génération courante. */
 @Entity(tableName = "groups")

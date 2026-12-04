@@ -3,6 +3,7 @@ package app.calc.scientific.messaging
 
 import app.calc.scientific.data.GROUP_ACTIVE
 import app.calc.scientific.data.GROUP_DISSOLVED
+import app.calc.scientific.data.GROUP_LEFT
 import app.calc.scientific.data.GROUP_PENDING
 import app.calc.scientific.data.GROUP_REMOVED
 import app.calc.scientific.data.GroupDao
@@ -163,6 +164,53 @@ class GroupOfficeTest {
         }
     }
 
+    @Test fun depart_volontaire() = runBlocking {
+        val id = newGroup(ab.first, ac.first)
+        accept(b, id, ab.second)
+        accept(c, id, ac.second)
+        b.office.leave(id)
+        assertEquals(GROUP_LEFT, b.groups.group(id)!!.state)
+        // Le LEAVE de B arrive par la boîte : C le marque parti, A crée une génération sans lui.
+        assertTrue(c.office.onMemberLeft(id, 1).isEmpty())
+        assertTrue(c.groups.members(id).first { it.rank == 1 }.left)
+        deliver(a, a.office.onMemberLeft(id, 1))
+        assertEquals(listOf(0, 2), active(c, id).map { it.rank })
+        assertEquals(3, c.groups.group(id)!!.generation)
+        // B, parti, n'applique plus rien.
+        assertEquals(2, b.groups.group(id)!!.generation)
+        // L'administrateur ne peut pas « partir » sans dissoudre, ni faire partir un membre absent.
+        a.office.leave(id)
+        assertEquals(GROUP_ACTIVE, a.groups.group(id)!!.state)
+        assertTrue(a.office.onMemberLeft(id, 0).isEmpty())
+    }
+
+    @Test fun un_membre_parti_peut_etre_reinvite() = runBlocking {
+        val id = newGroup(ab.first)
+        accept(b, id, ab.second)
+        b.office.leave(id)
+        deliver(a, a.office.onMemberLeft(id, 1))
+        deliver(a, a.office.invite(id, listOf(ab.first)))
+        assertNotNull(b.groups.invite(id, ab.second))
+        accept(b, id, ab.second)
+        assertEquals(GROUP_ACTIVE, b.groups.group(id)!!.state)
+    }
+
+    @Test fun renommer_et_duree_par_l_administrateur() = runBlocking {
+        val id = newGroup(ab.first)
+        accept(b, id, ab.second)
+        deliver(a, a.office.rename(id, "Équipe est"))
+        assertEquals("Équipe est", b.threads.thread(id)!!.title)
+        assertEquals("Équipe est", a.threads.thread(id)!!.title)
+        deliver(a, a.office.setTtl(id, 3600))
+        assertEquals(3600L, b.threads.thread(id)!!.ephemeralSeconds)
+        // Un membre ne peut ni renommer ni changer la durée.
+        assertTrue(b.office.rename(id, "Pirate").isEmpty())
+        assertTrue(b.office.setTtl(id, 60).isEmpty())
+        assertEquals("Équipe est", b.threads.thread(id)!!.title)
+        // Nom trop long : refusé sans rien envoyer.
+        assertTrue(a.office.rename(id, "a".repeat(AppMessage.GROUP_NAME_MAX_BYTES + 1)).isEmpty())
+    }
+
     @Test fun dissolution() = runBlocking {
         val id = newGroup(ab.first)
         accept(b, id, ab.second)
@@ -264,6 +312,8 @@ class GroupOfficeTest {
         override suspend fun group(id: String) = g[id]
         override fun groupFlow(id: String): Flow<GroupEntity?> = MutableStateFlow(g[id])
         override fun activeGroupsFlow(): Flow<List<GroupEntity>> = MutableStateFlow(g.values.filter { it.state == GROUP_ACTIVE })
+        override fun allGroupsFlow(): Flow<List<GroupEntity>> = MutableStateFlow(g.values.toList())
+        override fun allMembersFlow(): Flow<List<GroupMemberEntity>> = MutableStateFlow(m.values.toList())
         override suspend fun upsertGroup(g: GroupEntity) { this.g[g.id] = g }
         override suspend fun members(groupId: String) = m.values.filter { it.groupId == groupId }.sortedBy { it.rank }
         override fun membersFlow(groupId: String): Flow<List<GroupMemberEntity>> = MutableStateFlow(Unit).map { members(groupId) }

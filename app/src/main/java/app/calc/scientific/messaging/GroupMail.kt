@@ -37,11 +37,52 @@ class GroupMail(
     private val groups = db.groupDao()
     private val messages = db.messageDao()
     private val seen = db.olmDao()
+    private val pairing = db.pairingDao()
+
+    /** Ce qu'un blob de la boîte demande à l'appelant de faire, au-delà de l'affichage. */
+    sealed class Event {
+        /** Le membre [rank] a publié son départ. */
+        data class Left(val rank: Int) : Event()
+    }
 
     private class Pending(val groupId: String, val rank: Int, val megolm: ByteArray)
 
     /** Messages dont la clé de l'auteur n'est pas encore arrivée (perdus au verrouillage : la relève les rapporte). */
     private val pending = ArrayDeque<Pending>()
+
+    /**
+     * Annonce de ma part dans la génération courante, une seule fois : ma clé de session (créée
+     * maintenant) et mes codes de reconnaissance. Rien si c'est déjà fait (session sortante présente).
+     */
+    suspend fun announce(groupId: String): List<ByteArray> {
+        val g = groups.group(groupId)?.takeIf { it.state == GROUP_ACTIVE && it.myRank >= 0 && it.secret.isNotEmpty() } ?: return emptyList()
+        if (g.outboundSession != null) return emptyList()
+        val gid = g.id.unhex()
+        val env = GroupEnvelope.keys(gid, g.secret).envelope
+        val session = GroupSession()
+        try {
+            val out = listOf(
+                GroupEnvelope.seal(env, GroupEnvelope.SESSION, GroupEnvelope.sessionContent(gid, g.generation, g.myRank, session.sessionKey(), g.signingSeed)),
+                GroupEnvelope.seal(env, GroupEnvelope.RECOG, GroupEnvelope.recogContent(gid, g.generation, g.myRank, myTags(gid), g.signingSeed))
+            )
+            groups.saveOutbound(groupId, session.pickle(pickleKey), 0, clock())
+            return out
+        } finally {
+            session.close()
+        }
+    }
+
+    /** Mon départ signé, à déposer dans la boîte courante (membre seulement). */
+    suspend fun leave(groupId: String): List<ByteArray> {
+        val g = groups.group(groupId)?.takeIf { it.state == GROUP_ACTIVE && !it.isAdmin && it.myRank > 0 } ?: return emptyList()
+        val gid = g.id.unhex()
+        return listOf(
+            GroupEnvelope.seal(GroupEnvelope.keys(gid, g.secret).envelope, GroupEnvelope.LEAVE, GroupEnvelope.leaveContent(gid, g.generation, g.myRank, g.signingSeed))
+        )
+    }
+
+    /** Mes codes : un par contact Olm, avec ma clé d'envoi vers lui. */
+    private suspend fun myTags(gid: ByteArray): List<ByteArray> = pairing.olmPeers().map { GroupEnvelope.recogTag(it.keyOut, gid) }
 
     /** Blobs à déposer dans la boîte courante pour envoyer [m] dans le groupe [groupId]. */
     suspend fun compose(groupId: String, m: AppMessage.Text): List<ByteArray> {
@@ -66,18 +107,39 @@ class GroupMail(
     }
 
     /** Blob de la boîte de la génération [generation] (secret [secret]) du groupe [groupId]. */
-    suspend fun receive(groupId: String, secret: ByteArray, generation: Int, blob: ByteArray) {
-        val g = groups.group(groupId)?.takeIf { it.state == GROUP_ACTIVE } ?: return
-        val (kind, content) = GroupEnvelope.open(GroupEnvelope.keys(g.id.unhex(), secret).envelope, blob) ?: return
+    suspend fun receive(groupId: String, secret: ByteArray, generation: Int, blob: ByteArray): Event? {
+        val g = groups.group(groupId)?.takeIf { it.state == GROUP_ACTIVE } ?: return null
+        val gid = g.id.unhex()
+        val (kind, content) = GroupEnvelope.open(GroupEnvelope.keys(gid, secret).envelope, blob) ?: return null
         val active = groups.members(groupId).filter { !it.left }.associateBy { it.rank }
         when (kind) {
             GroupEnvelope.SESSION -> onSession(g, generation, content, active)
             GroupEnvelope.MSG -> {
-                val (rank, megolm) = GroupEnvelope.openMsg(content) ?: return
-                if (rank == g.myRank || rank !in active) return
+                val (rank, megolm) = GroupEnvelope.openMsg(content) ?: return null
+                if (rank == g.myRank || rank !in active) return null
                 if (!decryptAndStore(g, rank, megolm)) remember(Pending(groupId, rank, megolm))
             }
+            GroupEnvelope.RECOG -> {
+                val (rank, tags) = GroupEnvelope.openRecog(gid, generation, content) { active[it]?.signingKey } ?: return null
+                if (rank != g.myRank) recognize(g, active.getValue(rank), tags)
+            }
+            GroupEnvelope.LEAVE -> {
+                val rank = GroupEnvelope.openLeave(gid, generation, content) { active[it]?.signingKey } ?: return null
+                if (rank != g.myRank) return Event.Left(rank)
+            }
         }
+        return null
+    }
+
+    /** Si l'un des codes publiés par [m] est celui d'un de mes contacts, ce membre est ce contact. */
+    private suspend fun recognize(g: GroupEntity, m: GroupMemberEntity, tags: List<ByteArray>) {
+        val gid = g.id.unhex()
+        val peer = pairing.olmPeers().firstOrNull { p ->
+            val expected = GroupEnvelope.recogTag(p.keyIn, gid)
+            tags.any { it.contentEquals(expected) }
+        } ?: return
+        if (m.contactThreadId == peer.threadId) return
+        groups.upsertMember(GroupMemberEntity(m.groupId, m.rank, m.signingKey, peer.threadId, m.localName, m.left))
     }
 
     private suspend fun onSession(g: GroupEntity, generation: Int, content: ByteArray, active: Map<Int, GroupMemberEntity>) {

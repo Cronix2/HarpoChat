@@ -110,20 +110,24 @@ class PostOffice(
                     out.forEach { put(Pairing.responseBox(it.secret, it.kB).hex(), Route.Response(it)) }
                     peers.forEach { put(it.boxIn.hex(), Route.Peer(it)) }
                     groupBoxes.forEach { (_, box, route) -> put(box.hex(), route) }
-                } to buildList {
+                }.let { routesMap -> routesMap to buildList {
                     inv.forEach { add(Watch(Pairing.requestBox(it.secret), it.createdAt)) }
                     out.forEach { add(Watch(Pairing.responseBox(it.secret, it.kB), it.createdAt)) }
                     peers.forEach { add(Watch(it.boxIn, it.createdAt)) }
                     groupBoxes.forEach { (g, box, _) ->
                         add(Watch(box, g.createdAt, shared = true, token = GroupEnvelope.subscriberToken(g.signingSeed, box)))
                     }
+                } }.let { (routesMap, watchList) ->
+                    // Générations où je ne me suis pas encore annoncé (clé de session et codes de reconnaissance).
+                    Triple(routesMap, watchList, grps.filter { it.outboundSession == null && it.secret.isNotEmpty() && it.myRank >= 0 }.map { it.id })
                 }
-            }.collect { (map, watches) ->
+            }.collect { (map, watches, toAnnounce) ->
                 routes = map
                 mesh.setWatches(watches)
                 // Liste lisible app verrouillée, pour la réception en arrière-plan (secrets de relève seulement).
                 runCatching { dropBox.saveWatches(watches) }
                 if (!drained) { drained = true; drainDropBox() }
+                toAnnounce.forEach { announce(it) }
             }
         }
         scope.launch {
@@ -253,6 +257,41 @@ class PostOffice(
     suspend fun declineGroup(groupId: String, fromThreadId: String) = control { groups.decline(groupId, fromThreadId) }
     suspend fun removeFromGroup(groupId: String, rank: Int) = control { groups.remove(groupId, rank) }
     suspend fun dissolveGroup(groupId: String) = control { groups.dissolve(groupId) }
+    suspend fun renameGroup(groupId: String, name: String) = control { groups.rename(groupId, name) }
+    suspend fun setGroupTtl(groupId: String, seconds: Long) = control { groups.setTtl(groupId, seconds) }
+
+    /** Je quitte le groupe : mon départ signé part dans la boîte, puis le groupe n'est plus surveillé. */
+    suspend fun leaveGroup(groupId: String) {
+        ratchets.use {
+            db.withTransaction {
+                val g = groupDao.group(groupId) ?: return@withTransaction
+                val box = GroupEnvelope.keys(g.id.unhex(), g.secret).box
+                groupMail.leave(groupId).forEach { queue(box, it, null) }
+                groups.leave(groupId)
+            }
+        }
+    }
+
+    /** Groupes et membres, pour les noms affichés dans la liste des conversations. */
+    fun groupDirectory(): Flow<Map<String, Pair<GroupEntity, List<GroupMemberEntity>>>> =
+        combine(groupDao.allGroupsFlow(), groupDao.allMembersFlow()) { gs, ms ->
+            val byGroup = ms.groupBy { it.groupId }
+            gs.associate { it.id to (it to byGroup[it.id].orEmpty()) }
+        }
+
+    /** Annonce dans la génération courante (une fois) : clé de session et codes de reconnaissance. */
+    private suspend fun announce(groupId: String) {
+        ratchets.use {
+            db.withTransaction {
+                val g = groupDao.group(groupId) ?: return@withTransaction
+                val blobs = groupMail.announce(groupId)
+                if (blobs.isEmpty()) return@withTransaction
+                val box = GroupEnvelope.keys(g.id.unhex(), g.secret).box
+                val now = System.currentTimeMillis()
+                blobs.forEachIndexed { i, b -> queue(box, b, null, now + i) }
+            }
+        }
+    }
     suspend fun renameMember(groupId: String, rank: Int, name: String?) = groups.setLocalName(groupId, rank, name)
 
     fun group(groupId: String): Flow<GroupEntity?> = groupDao.groupFlow(groupId)
@@ -341,7 +380,13 @@ class PostOffice(
             is Route.Response -> onAccept(route.request, blob)
             is Route.Peer -> onPeerMessage(route.peer, blob)
             is Route.Group -> if (route.until == null || route.until > System.currentTimeMillis()) {
-                ratchets.use { db.withTransaction { groupMail.receive(route.groupId, route.secret, route.generation, blob) } }
+                ratchets.use {
+                    db.withTransaction {
+                        val event = groupMail.receive(route.groupId, route.secret, route.generation, blob)
+                        // Départ d'un membre : marqué parti ; l'administrateur crée une génération sans lui.
+                        if (event is GroupMail.Event.Left) dispatch(groups.onMemberLeft(route.groupId, event.rank))
+                    }
+                }
             }
             null -> Unit // boîte qui n'est plus surveillée : le blob est acquitté et oublié
         }

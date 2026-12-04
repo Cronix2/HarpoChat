@@ -111,6 +111,8 @@ interface PairingDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertPeer(p: PeerEntity)
     @Query("SELECT * FROM peers") fun peersFlow(): Flow<List<PeerEntity>>
     @Query("SELECT * FROM peers WHERE threadId = :threadId") suspend fun peer(threadId: String): PeerEntity?
+    /** Contacts chiffrés par Olm, du plus récent au plus ancien (codes de reconnaissance de groupe). */
+    @Query("SELECT * FROM peers WHERE peerIdentity IS NOT NULL ORDER BY createdAt DESC") suspend fun olmPeers(): List<PeerEntity>
     @Query("UPDATE peers SET olmSession = :pickle WHERE threadId = :threadId") suspend fun saveSession(threadId: String, pickle: ByteArray)
 
     /** Invitations et demandes expirées. Une demande reçue disparaît avec son invitation. */
@@ -142,6 +144,8 @@ interface GroupDao {
     @Query("SELECT * FROM `groups` WHERE id = :id") fun groupFlow(id: String): Flow<GroupEntity?>
     /** Groupes dont je reçois les messages : leurs boîtes sont surveillées. */
     @Query("SELECT * FROM `groups` WHERE state = 0") fun activeGroupsFlow(): Flow<List<GroupEntity>>
+    @Query("SELECT * FROM `groups`") fun allGroupsFlow(): Flow<List<GroupEntity>>
+    @Query("SELECT * FROM group_members") fun allMembersFlow(): Flow<List<GroupMemberEntity>>
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertGroup(g: GroupEntity)
 
     @Query("SELECT * FROM group_members WHERE groupId = :groupId ORDER BY rank") suspend fun members(groupId: String): List<GroupMemberEntity>

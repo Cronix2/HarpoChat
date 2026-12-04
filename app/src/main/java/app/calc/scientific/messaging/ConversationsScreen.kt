@@ -76,6 +76,12 @@ fun ConversationsScreen(
     var showNetwork by remember { mutableStateOf(false) }
     val net by session.mesh.status.collectAsStateWithLifecycle()
     val requests by session.post.incomingRequests.collectAsStateWithLifecycle(initialValue = emptyList())
+    val directory by remember { session.post.groupDirectory() }.collectAsStateWithLifecycle(initialValue = emptyMap())
+    // Noms des membres de chaque groupe tels que je les vois, pour l'aperçu « Nom : message ».
+    val groupNames = remember(directory, threads) {
+        val titles = threads.associate { it.id to it.title }
+        directory.mapValues { (_, gm) -> memberNames(gm.first, gm.second, titles) }
+    }
     val shown = remember(threads, query) {
         if (query.isBlank()) threads
         else threads.filter { it.title.contains(query, true) || it.lastBody.orEmpty().contains(query, true) }
@@ -95,7 +101,7 @@ fun ConversationsScreen(
             if (threads.isEmpty()) {
                 item(key = "empty") { EmptyState() }
             } else {
-                items(shown, key = { it.id }) { t -> ThreadRow(t) { onOpenThread(t.id) } }
+                items(shown, key = { it.id }) { t -> ThreadRow(t, groupNames[t.id]) { onOpenThread(t.id) } }
                 item(key = "consent") {
                     Text(
                         "Personne ne peut vous écrire sans que vous l'ayez accepté.",
@@ -192,7 +198,7 @@ private fun Header(
 }
 
 @Composable
-private fun ThreadRow(t: ThreadSummary, onClick: () -> Unit) {
+private fun ThreadRow(t: ThreadSummary, names: Map<Int, String>?, onClick: () -> Unit) {
     val group = t.kind == THREAD_GROUP
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 12.dp),
@@ -208,6 +214,12 @@ private fun ThreadRow(t: ThreadSummary, onClick: () -> Unit) {
             val preview = when {
                 t.lastBody == null && group -> if (t.memberCount > 1) "Groupe · ${t.memberCount} membres" else "Groupe"
                 t.lastBody == null -> "Nouvelle conversation"
+                group -> {
+                    val body = Mentions.plain(t.lastBody) { names?.get(it) }
+                    val author = if (t.lastSender == SENDER_ME) "Vous"
+                    else t.lastSender?.removePrefix(GroupMail.SENDER_RANK)?.toIntOrNull()?.let { names?.get(it) } ?: "Membre"
+                    "$author : $body"
+                }
                 t.lastSender == SENDER_ME -> "Vous : ${t.lastBody}"
                 else -> t.lastBody
             }

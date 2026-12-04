@@ -3,6 +3,7 @@ package app.calc.scientific.messaging
 
 import app.calc.scientific.data.GROUP_ACTIVE
 import app.calc.scientific.data.GROUP_DISSOLVED
+import app.calc.scientific.data.GROUP_LEFT
 import app.calc.scientific.data.GROUP_PENDING
 import app.calc.scientific.data.GROUP_REMOVED
 import app.calc.scientific.data.GroupDao
@@ -85,14 +86,51 @@ class GroupOffice(
         }
     }
 
+    /** Renomme le groupe : nouvelle génération, qui porte le nom. Nom vide ou trop long : rien. */
+    suspend fun rename(groupId: String, name: String): List<Outgoing> {
+        val g = groups.group(groupId)?.takeIf { it.isAdmin && it.state == GROUP_ACTIVE } ?: return emptyList()
+        val n = name.trim()
+        if (n.isEmpty() || n.toByteArray(Charsets.UTF_8).size > AppMessage.GROUP_NAME_MAX_BYTES) return emptyList()
+        threads.rename(groupId, n)
+        return newGeneration(g)
+    }
+
+    /** Durée de vie des messages du groupe, réglée par l'administrateur : nouvelle génération. */
+    suspend fun setTtl(groupId: String, seconds: Long): List<Outgoing> {
+        val g = groups.group(groupId)?.takeIf { it.isAdmin && it.state == GROUP_ACTIVE } ?: return emptyList()
+        threads.setEphemeral(groupId, seconds)
+        return newGeneration(g)
+    }
+
+    /**
+     * Un membre a publié son départ dans la boîte. Chacun le marque parti ; l'administrateur crée
+     * en plus une génération sans lui (il ne lira pas la suite).
+     */
+    suspend fun onMemberLeft(groupId: String, rank: Int): List<Outgoing> {
+        val g = groups.group(groupId)?.takeIf { it.state == GROUP_ACTIVE } ?: return emptyList()
+        if (rank == 0 || rank == g.myRank) return emptyList()
+        groups.members(groupId).firstOrNull { it.rank == rank && !it.left } ?: return emptyList()
+        groups.markLeft(groupId, rank)
+        return if (g.isAdmin) newGeneration(g) else emptyList()
+    }
+
     // ---------------------------------------------------------------- invité
+
+    /**
+     * Je quitte le groupe (membre seulement : l'administrateur dissout). Mon départ signé part dans
+     * la boîte, publié par [GroupMail] ; ici, le groupe cesse d'être surveillé.
+     */
+    suspend fun leave(groupId: String) {
+        val g = groups.group(groupId)?.takeIf { !it.isAdmin && it.state == GROUP_ACTIVE } ?: return
+        groups.upsertGroup(g.copy(state = GROUP_LEFT))
+    }
 
     /** Accepte l'invitation reçue de [fromThreadId] : je crée ma clé de signature et je réponds. */
     suspend fun accept(groupId: String, fromThreadId: String): List<Outgoing> {
         val inv = groups.invite(groupId, fromThreadId)?.takeIf { !it.outgoing } ?: return emptyList()
         groups.deleteInvite(groupId, fromThreadId)
         // Seul un ancien membre retiré repart de zéro (nouvelle clé de signature, nouveau rang).
-        if (groups.group(groupId)?.let { it.state != GROUP_REMOVED } == true) return emptyList()
+        if (groups.group(groupId)?.let { !it.canRejoin() } == true) return emptyList()
         val seed = Crypto.random(32)
         groups.upsertGroup(
             GroupEntity(groupId, isAdmin = false, adminThreadId = fromThreadId, myRank = -1, signingSeed = seed, generation = -1,
@@ -134,7 +172,7 @@ class GroupOffice(
     private suspend fun onInvite(from: String, m: AppMessage.GroupInvite) {
         val id = m.groupId.hex()
         // Déjà membre, en attente ou groupe dissous : pas de doublon. Un membre retiré peut être réinvité.
-        if (groups.group(id)?.let { it.state != GROUP_REMOVED } == true) return
+        if (groups.group(id)?.let { !it.canRejoin() } == true) return
         groups.insertInvite(GroupInviteEntity(id, from, outgoing = false, name = m.name, memberCount = m.memberCount, at = clock()))
     }
 
@@ -154,7 +192,7 @@ class GroupOffice(
         val id = m.groupId.hex()
         val g = groups.group(id) ?: return
         if (g.isAdmin || from != g.adminThreadId) return
-        if (g.state == GROUP_REMOVED || g.state == GROUP_DISSOLVED) return
+        if (g.state == GROUP_REMOVED || g.state == GROUP_DISSOLVED || g.state == GROUP_LEFT) return
         if (m.generation <= g.generation) return
         val myKey = Crypto.ed25519Public(g.signingSeed)
         val me = m.members.firstOrNull { it.key.contentEquals(myKey) } ?: return
@@ -181,7 +219,7 @@ class GroupOffice(
 
     private suspend fun endFromAdmin(from: String, groupId: ByteArray, state: Int) {
         val g = groups.group(groupId.hex()) ?: return
-        if (g.isAdmin || from != g.adminThreadId || g.state == GROUP_DISSOLVED) return
+        if (g.isAdmin || from != g.adminThreadId || g.state == GROUP_DISSOLVED || g.state == GROUP_LEFT) return
         groups.upsertGroup(g.copy(state = state))
     }
 
@@ -215,6 +253,9 @@ class GroupOffice(
             if (keep) outboundSession else null, if (keep) outboundCount else 0, if (keep) outboundAt else null
         )
     }
+
+    /** Un ancien membre retiré ou parti peut revenir sur une nouvelle invitation. */
+    private fun GroupEntity.canRejoin() = state == GROUP_REMOVED || state == GROUP_LEFT
 
     private companion object {
         /** Après un changement de génération, l'ancienne boîte est encore relevée 24 h. */

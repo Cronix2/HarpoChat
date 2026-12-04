@@ -35,6 +35,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.calc.scientific.data.GROUP_ACTIVE
 import app.calc.scientific.data.GroupEntity
 import app.calc.scientific.data.GroupMemberEntity
+import app.calc.scientific.e2e.AppMessage
 import app.calc.scientific.e2e.Crypto
 import app.calc.scientific.e2e.GroupMemberKey
 import app.calc.scientific.e2e.unhex
@@ -78,6 +79,8 @@ fun GroupInfoScreen(session: Session, groupId: String, onBack: () -> Unit, onInv
     val summaries by remember { session.repo.summaries() }.collectAsStateWithLifecycle(initialValue = emptyList())
     var selected by remember { mutableStateOf<GroupMemberEntity?>(null) }
     var confirmDissolve by remember { mutableStateOf(false) }
+    var confirmLeave by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf(false) }
     val ui = rememberCoroutineScope()
 
     val g = group ?: return Column(Modifier.fillMaxSize().background(Palette.Ink)) { ScreenHeader("Groupe", onBack) }
@@ -106,8 +109,23 @@ fun GroupInfoScreen(session: Session, groupId: String, onBack: () -> Unit, onInv
                 "Les noms viennent de votre téléphone : vos contacts sous le nom que vous leur avez donné, les autres sous un nom généré, le même pour tous ceux qui ne les connaissent pas.",
                 style = MaterialTheme.typography.bodySmall, color = Palette.Faint
             )
+            if (!g.isAdmin && g.state == GROUP_ACTIVE) {
+                if (!confirmLeave) {
+                    SecondaryButton("Quitter le groupe", { confirmLeave = true }, Modifier.fillMaxWidth(), danger = true)
+                } else {
+                    Text("Quitter ce groupe ? Vous ne recevrez plus ses messages.", style = MaterialTheme.typography.bodyLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        SecondaryButton("Annuler", { confirmLeave = false }, Modifier.weight(1f))
+                        SecondaryButton("Quitter", {
+                            confirmLeave = false
+                            ui.launch { post.leaveGroup(groupId); onDissolved() }
+                        }, Modifier.weight(1f), danger = true)
+                    }
+                }
+            }
             if (admin) {
                 PrimaryButton("Inviter des contacts", onInvite, Modifier.fillMaxWidth(), icon = LineIcons.Users)
+                SecondaryButton("Renommer le groupe", { renaming = true }, Modifier.fillMaxWidth())
                 if (!confirmDissolve) {
                     SecondaryButton("Dissoudre le groupe", { confirmDissolve = true }, Modifier.fillMaxWidth(), danger = true)
                 } else {
@@ -121,6 +139,12 @@ fun GroupInfoScreen(session: Session, groupId: String, onBack: () -> Unit, onInv
                     }
                 }
             }
+        }
+    }
+
+    if (renaming) {
+        ModalBottomSheet(onDismissRequest = { renaming = false }, containerColor = Palette.Sheet) {
+            RenameGroupSheet(thread?.title.orEmpty()) { n -> renaming = false; ui.launch { post.renameGroup(groupId, n) } }
         }
     }
 
@@ -150,6 +174,33 @@ private fun MemberRow(name: String, admin: Boolean, contact: Boolean, onClick: (
         Text(name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
         if (admin) Chip("Administrateur", fg = Palette.Muted, bg = Palette.Surface)
         if (contact) Chip("Contact")
+    }
+}
+
+@Composable
+private fun RenameGroupSheet(current: String, onRename: (String) -> Unit) {
+    var draft by remember { mutableStateOf(current) }
+    Column(
+        Modifier.navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text("Renommer le groupe", style = MaterialTheme.typography.titleLarge)
+        Box(
+            Modifier.fillMaxWidth().heightIn(min = 52.dp).background(Palette.Surface, RoundedCornerShape(16.dp))
+                .padding(horizontal = 16.dp, vertical = 15.dp),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            BasicTextField(
+                value = draft,
+                onValueChange = { v -> if (v.toByteArray(Charsets.UTF_8).size <= AppMessage.GROUP_NAME_MAX_BYTES) draft = v.replace("\n", " ") },
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = Palette.Text),
+                cursorBrush = SolidColor(Palette.Mint),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        Text("Le nouveau nom est envoyé à tous les membres.", style = MaterialTheme.typography.bodySmall, color = Palette.Muted)
+        PrimaryButton("Renommer", { onRename(draft) }, Modifier.fillMaxWidth(), enabled = draft.isNotBlank() && draft.trim() != current)
     }
 }
 

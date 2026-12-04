@@ -49,7 +49,14 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import app.calc.scientific.data.EphemeralChoice
+import app.calc.scientific.messaging.Mentions
 import app.calc.scientific.ui.theme.LineIcons
 import app.calc.scientific.ui.theme.Palette
 import java.text.SimpleDateFormat
@@ -102,9 +109,15 @@ fun ChatScreen(
     inputNotice: String? = null,
     ephemeralEditable: Boolean = true,
     /** Nom de l'auteur affiché au-dessus d'une bulle reçue (groupe), ou null. */
-    authorOf: ((ChatMsg) -> String?)? = null
+    authorOf: ((ChatMsg) -> String?)? = null,
+    /** Membres mentionnables (groupe) : noms tels que je les vois, proposés après « @ ». */
+    mentionNames: List<String> = emptyList(),
+    /** Nom d'un rang mentionné, pour afficher les mentions d'un message (groupe). */
+    mentionName: ((Int) -> String?)? = null
 ) {
-    var draft by rememberSaveable { mutableStateOf("") }
+    // Valeur avec sélection : choisir une mention replace le curseur en fin de texte.
+    var field by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
+    val draft = field.text
     var showAttach by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     LaunchedEffect(messages.size) {
@@ -122,15 +135,26 @@ fun ChatScreen(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp)
             ) {
                 if (showTrust) item(key = "trust") { TrustLine(verified) }
-                items(messages, key = { it.id }) { m -> Bubble(m, if (m.isMine) null else authorOf?.invoke(m)) }
+                items(messages, key = { it.id }) { m -> Bubble(m, if (m.isMine) null else authorOf?.invoke(m), mentionName) }
             }
             if (inputNotice != null) {
                 InputNotice(inputNotice)
             } else {
+                // « @… » en fin de saisie : propose les membres dont le nom commence ainsi.
+                val partial = draft.substringAfterLast(' ').substringAfterLast('\n')
+                val suggestions = if (partial.startsWith("@")) {
+                    mentionNames.filter { it.startsWith(partial.drop(1), ignoreCase = true) }.take(5)
+                } else emptyList()
+                if (suggestions.isNotEmpty()) {
+                    MentionSuggestions(suggestions) { name ->
+                        val text = draft.dropLast(partial.length) + "@$name "
+                        field = TextFieldValue(text, TextRange(text.length))
+                    }
+                }
                 Composer(
-                    draft = draft,
-                    onDraft = { draft = it },
-                    onSend = { onSend(draft.trim()); draft = "" },
+                    draft = field,
+                    onDraft = { field = it },
+                    onSend = { onSend(draft.trim()); field = TextFieldValue("") },
                     onAttach = { showAttach = true }
                 )
             }
@@ -244,7 +268,7 @@ private fun TrustLine(verified: Boolean) {
 }
 
 @Composable
-private fun Bubble(m: ChatMsg, author: String? = null) {
+private fun Bubble(m: ChatMsg, author: String? = null, mentionName: ((Int) -> String?)? = null) {
     val shape = if (m.isMine) RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp) else RoundedCornerShape(20.dp, 20.dp, 20.dp, 6.dp)
     Box(Modifier.fillMaxWidth(), contentAlignment = if (m.isMine) Alignment.CenterEnd else Alignment.CenterStart) {
         Column(
@@ -255,12 +279,46 @@ private fun Bubble(m: ChatMsg, author: String? = null) {
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             if (author != null) Text(author, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), color = Palette.Mint)
-            Text(m.text, style = MaterialTheme.typography.bodyMedium, color = if (m.isMine) Palette.MintText.copy(alpha = 0.95f) else Palette.Text)
+            val textColor = if (m.isMine) Palette.MintText.copy(alpha = 0.95f) else Palette.Text
+            if (mentionName == null) {
+                Text(m.text, style = MaterialTheme.typography.bodyMedium, color = textColor)
+            } else {
+                Text(withMentions(m.text, mentionName), style = MaterialTheme.typography.bodyMedium, color = textColor)
+            }
             Text(
                 meta(m),
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize * 0.92f),
                 color = if (m.isMine) Palette.MintBubbleMeta else Palette.Faint,
                 modifier = Modifier.align(Alignment.End)
+            )
+        }
+    }
+}
+
+/** Mentions affichées « @Nom » selon les noms de ce téléphone, en couleur d'accent. */
+private fun withMentions(body: String, nameOf: (Int) -> String?): AnnotatedString = buildAnnotatedString {
+    Mentions.parse(body).forEach { p ->
+        when (p) {
+            is Mentions.Part.Text -> append(p.text)
+            is Mentions.Part.Mention -> withStyle(SpanStyle(color = Palette.Mint, fontWeight = FontWeight.SemiBold)) {
+                append("@" + (nameOf(p.rank) ?: "Membre"))
+            }
+        }
+    }
+}
+
+@Composable
+private fun MentionSuggestions(names: List<String>, onPick: (String) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().background(Palette.Sheet).padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        names.forEach { n ->
+            Text(
+                "@$n",
+                style = MaterialTheme.typography.labelLarge, color = Palette.Mint,
+                modifier = Modifier.clip(RoundedCornerShape(14.dp)).clickable(role = Role.Button) { onPick(n) }
+                    .background(Palette.MintPanel, RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 8.dp)
             )
         }
     }
@@ -283,7 +341,7 @@ private fun remaining(ms: Long): String {
 }
 
 @Composable
-private fun Composer(draft: String, onDraft: (String) -> Unit, onSend: () -> Unit, onAttach: () -> Unit) {
+private fun Composer(draft: TextFieldValue, onDraft: (TextFieldValue) -> Unit, onSend: () -> Unit, onAttach: () -> Unit) {
     Column(Modifier.navigationBarsPadding()) {
         HorizontalDivider(color = Palette.Line)
         Row(
@@ -297,7 +355,7 @@ private fun Composer(draft: String, onDraft: (String) -> Unit, onSend: () -> Uni
                     .padding(horizontal = 16.dp, vertical = 11.dp),
                 contentAlignment = Alignment.CenterStart
             ) {
-                if (draft.isEmpty()) Text("Message", style = MaterialTheme.typography.bodyMedium, color = Palette.Faint)
+                if (draft.text.isEmpty()) Text("Message", style = MaterialTheme.typography.bodyMedium, color = Palette.Faint)
                 BasicTextField(
                     value = draft,
                     onValueChange = onDraft,
@@ -307,7 +365,7 @@ private fun Composer(draft: String, onDraft: (String) -> Unit, onSend: () -> Uni
                     modifier = Modifier.fillMaxWidth()
                 )
             }
-            if (draft.isBlank()) {
+            if (draft.text.isBlank()) {
                 RoundAction(LineIcons.Mic, "Message vocal", onAttach, filled = true)
             } else {
                 RoundAction(LineIcons.Send, "Envoyer", onSend, filled = true)
