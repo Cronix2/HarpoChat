@@ -46,7 +46,15 @@ import kotlinx.coroutines.launch
 
 /** Conversation [threadId] : titre, vérification et durée éphémère viennent de la base. */
 @Composable
-fun ChatRoute(session: Session, threadId: String, onBack: () -> Unit, onOpenGroupInfo: (String) -> Unit, onOpenThread: (String) -> Unit) {
+fun ChatRoute(
+    session: Session,
+    threadId: String,
+    onBack: () -> Unit,
+    onOpenGroupInfo: (String) -> Unit,
+    onOpenThread: (String) -> Unit,
+    onCamera: () -> Unit = {},
+    onGallery: () -> Unit = {}
+) {
     val repo = session.repo
     val post = session.post
     val thread by remember(threadId) { repo.thread(threadId) }.collectAsStateWithLifecycle(initialValue = null)
@@ -102,6 +110,8 @@ fun ChatRoute(session: Session, threadId: String, onBack: () -> Unit, onOpenGrou
             }
         }) else null,
         showTrust = !isGroup,
+        onCamera = onCamera,
+        onGallery = onGallery,
         inputNotice = if (!isGroup) null else when (group?.state) {
             null, GROUP_PENDING -> "En attente de l'administrateur"
             GROUP_REMOVED -> "Vous avez été retiré du groupe"

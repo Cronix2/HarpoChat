@@ -8,7 +8,24 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import android.graphics.Bitmap
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import app.calc.scientific.media.CameraScreen
+import app.calc.scientific.media.PhotoEditorScreen
+import app.calc.scientific.media.PhotoLoader
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -34,9 +51,13 @@ private object Routes {
     const val NEW_GROUP = "group/new"
     const val GROUP_INVITE = "group/{groupId}/invite"
     const val GROUP_INFO = "group/{groupId}"
+    const val CAMERA = "camera/{threadId}"
+    const val PHOTO = "photo/{threadId}"
     fun chat(id: String) = "chat/$id"
     fun groupInvite(id: String) = "group/$id/invite"
     fun groupInfo(id: String) = "group/$id"
+    fun camera(id: String) = "camera/$id"
+    fun photo(id: String) = "photo/$id"
 }
 
 /**
@@ -47,6 +68,30 @@ private object Routes {
 fun PrivateNavHost(session: Session, appLock: AppLock) {
     val nav = rememberNavController()
     val protection = remember { appLock.protectionLevel() }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    // Photo : la conversation qui l'attend, le temps du sélecteur du système.
+    var photoThread by rememberSaveable { mutableStateOf<String?>(null) }
+    fun openEditor(threadId: String, bitmap: Bitmap) {
+        session.photo.start(threadId, bitmap)
+        nav.navigate(Routes.photo(threadId)) { popUpTo(Routes.chat(threadId)) }
+    }
+    // Sélecteur de photos du système : aucune permission ; le verrouillage automatique l'ignore.
+    val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        appLock.expectExternalActivity(false)
+        val threadId = photoThread ?: return@rememberLauncherForActivityResult
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val bmp = withContext(Dispatchers.IO) { runCatching { PhotoLoader.load(context.contentResolver, uri) }.getOrNull() }
+            if (bmp == null) Toast.makeText(context, "Photo illisible", Toast.LENGTH_SHORT).show()
+            else openEditor(threadId, bmp)
+        }
+    }
+    fun openGallery(threadId: String) {
+        photoThread = threadId
+        appLock.expectExternalActivity(true)
+        pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    }
     NavHost(
         navController = nav,
         startDestination = Routes.CONVERSATIONS,
@@ -74,8 +119,22 @@ fun PrivateNavHost(session: Session, appLock: AppLock) {
                 session, entry.arguments?.getString("threadId").orEmpty(),
                 onBack = { nav.popBackStack() },
                 onOpenGroupInfo = { nav.navigate(Routes.groupInfo(it)) },
-                onOpenThread = { id -> nav.navigate(Routes.chat(id)) { popUpTo(Routes.CONVERSATIONS) } }
+                onOpenThread = { id -> nav.navigate(Routes.chat(id)) { popUpTo(Routes.CONVERSATIONS) } },
+                onCamera = { nav.navigate(Routes.camera(entry.arguments?.getString("threadId").orEmpty())) },
+                onGallery = { openGallery(entry.arguments?.getString("threadId").orEmpty()) }
             )
+        }
+        composable(Routes.CAMERA, arguments = listOf(navArgument("threadId") { type = NavType.StringType })) { entry ->
+            val threadId = entry.arguments?.getString("threadId").orEmpty()
+            CameraScreen(
+                onCaptured = { openEditor(threadId, it) },
+                onUseGallery = { nav.popBackStack(); openGallery(threadId) },
+                onClose = { nav.popBackStack() },
+                onExternal = appLock::expectExternalActivity
+            )
+        }
+        composable(Routes.PHOTO, arguments = listOf(navArgument("threadId") { type = NavType.StringType })) {
+            PhotoEditorScreen(session.photo, onClose = { session.photo.clear(); nav.popBackStack() })
         }
         composable(Routes.NEW_GROUP) {
             NewGroupScreen(session, groupId = null, onBack = { nav.popBackStack() }) { id ->

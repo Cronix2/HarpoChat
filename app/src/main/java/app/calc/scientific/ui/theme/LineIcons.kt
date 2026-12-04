@@ -70,6 +70,10 @@ object LineIcons {
     val QrCode by lazy { stroke("qr", "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h-3zM18 18h3v3h-3z") }
     val Scan by lazy { stroke("scan", "M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M4 12h16") }
     val File by lazy { stroke("file", "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z", "M14 3v5h5") }
+    val Camera by lazy { stroke("camera", "M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z", circle(12f, 13.5f, 3.5f)) }
+    val Undo by lazy { stroke("undo", "M9 14 4 9l5-5", "M4 9h10a6 6 0 0 1 0 12h-3", width = 1.9f) }
+    val Brush by lazy { stroke("brush", "M14.5 4.5l5 5L10 19l-5-5z", "M5 14l-2 7 7-2", width = 1.8f) }
+    val Flip by lazy { stroke("flip", "M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3", "M18 3v4h-4", "M6 21v-4h4", width = 1.9f) }
     val Image by lazy { stroke("image", rect(3f, 5f, 18f, 14f, 2f), circle(8.5f, 10f, 1.5f), "M21 16l-5-5-8 8") }
     val Key by lazy { stroke("key", circle(8f, 15f, 4f), "M10.8 12.2 20 3M17 6l3 3M15 8l2 2") }
     val Calculator by lazy {

@@ -84,6 +84,7 @@ class FaceDetector(context: Context) : AutoCloseable {
         }
     }
 
+    @Synchronized
     override fun close() = interpreter.close()
 
     companion object {
