@@ -92,6 +92,13 @@ object GroupNames {
 
     fun isFeminine(animal: String): Boolean = ANIMALS.first { it.first == animal }.second
 
+    /**
+     * Nom donné à un nouveau contact, tiré de sa clé d'identité : personne ne choisit le nom sous
+     * lequel il apparaît chez l'autre. On le renomme ensuite à sa guise.
+     */
+    fun contactName(identityKey: ByteArray): String =
+        nameAt(baseIndex("calc-contact-name-v1".toByteArray(), identityKey))
+
     /** Nom de chaque membre (par rang), unique dans le groupe. */
     fun assign(groupId: ByteArray, members: List<GroupMemberKey>): Map<Int, String> {
         val sorted = members.sortedBy { it.rank }
