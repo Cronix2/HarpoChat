@@ -9,6 +9,7 @@ import app.calc.scientific.data.GROUP_ACTIVE
 import app.calc.scientific.data.GroupEntity
 import app.calc.scientific.data.GroupMemberEntity
 import app.calc.scientific.data.MessageEntity
+import app.calc.scientific.data.PeerEntity
 import app.calc.scientific.e2e.AppMessage
 import app.calc.scientific.e2e.Crypto
 import app.calc.scientific.e2e.GroupEnvelope
@@ -18,6 +19,7 @@ import kotlinx.coroutines.runBlocking
 import org.corekit.megolmMaxMessageLen
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -106,6 +108,47 @@ class GroupMailOnDeviceTest {
         assertEquals(2, sizes[0])
         assertTrue(sizes.subList(1, 100).all { it == 1 })
         assertEquals(2, sizes[100])
+    }
+
+    /** B (rang 1) et C (rang 2) sont contacts entre eux ; A (rang 0) ne connaît ni l'un ni l'autre par ce lien. */
+    private fun makeContacts() = runBlocking {
+        val bc = Crypto.random(32)
+        val cb = Crypto.random(32)
+        dbs[1].pairingDao().insertPeer(PeerEntity("t-BC", Crypto.random(32), Crypto.random(32), bc, cb, 1, Crypto.random(32), null))
+        dbs[2].pairingDao().insertPeer(PeerEntity("t-CB", Crypto.random(32), Crypto.random(32), cb, bc, 1, Crypto.random(32), null))
+        // Un contact de A sans rapport avec le groupe.
+        dbs[0].pairingDao().insertPeer(PeerEntity("t-AX", Crypto.random(32), Crypto.random(32), Crypto.random(32), Crypto.random(32), 1, Crypto.random(32), null))
+    }
+
+    private fun announce(from: Int) = runBlocking { mails[from].announce(id) }
+    private fun contactOf(of: Int, rank: Int) = runBlocking { dbs[of].groupDao().members(id).first { it.rank == rank }.contactThreadId }
+
+    @Test fun deux_contacts_se_reconnaissent_les_autres_non() {
+        makeContacts()
+        val blobs = List(3) { announce(it) }
+        for (to in 0..2) for (from in 0..2) if (from != to) receive(to, blobs[from])
+        assertEquals("t-BC", contactOf(1, 2))
+        assertEquals("t-CB", contactOf(2, 1))
+        assertNull(contactOf(0, 1))
+        assertNull(contactOf(0, 2))
+        // Les annonces portent aussi la clé de session : un message suivant n'en renvoie pas.
+        assertEquals(1, send(1, "après l'annonce").size)
+    }
+
+    @Test fun annonce_une_fois_par_generation() {
+        assertEquals(2, announce(0).size)
+        assertTrue(announce(0).isEmpty())
+    }
+
+    @Test fun depart_publie_et_reconnu() {
+        val blob = runBlocking { mails[1].leave(id) }
+        assertEquals(1, blob.size)
+        val events = runBlocking { blob.map { mails[0].receive(id, secret, 1, it) } }
+        assertEquals(GroupMail.Event.Left(1), events.single())
+        // Un départ « signé » par un autre membre ne passe pas.
+        val forged = runBlocking { mails[2].leave(id) }
+        runBlocking { dbs[0].groupDao().markLeft(id, 2) }
+        assertNull(runBlocking { mails[0].receive(id, secret, 1, forged.single()) })
     }
 
     @Test fun taille_max_verifiee_avec_le_noyau() {

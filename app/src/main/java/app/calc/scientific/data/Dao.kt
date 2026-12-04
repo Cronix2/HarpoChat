@@ -111,6 +111,8 @@ interface PairingDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertPeer(p: PeerEntity)
     @Query("SELECT * FROM peers") fun peersFlow(): Flow<List<PeerEntity>>
     @Query("SELECT * FROM peers WHERE threadId = :threadId") suspend fun peer(threadId: String): PeerEntity?
+    /** Contacts chiffrés par Olm, du plus récent au plus ancien (codes de reconnaissance de groupe). */
+    @Query("SELECT * FROM peers WHERE peerIdentity IS NOT NULL ORDER BY createdAt DESC") suspend fun olmPeers(): List<PeerEntity>
     @Query("UPDATE peers SET olmSession = :pickle WHERE threadId = :threadId") suspend fun saveSession(threadId: String, pickle: ByteArray)
 
     /** Invitations et demandes expirées. Une demande reçue disparaît avec son invitation. */
