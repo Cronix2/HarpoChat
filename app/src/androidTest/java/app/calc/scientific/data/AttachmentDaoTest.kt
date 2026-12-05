@@ -46,4 +46,17 @@ class AttachmentDaoTest {
         dao.setState("m1", ATT_DOWNLOAD_FAILED, 10)
         assertEquals(listOf("m1"), dao.inState(ATT_DOWNLOAD_FAILED).map { it.messageId })
     }
+
+    @Test fun un_vocal_garde_sa_sorte_sa_duree_et_sa_forme_d_onde() = runBlocking {
+        db.messageDao().insert(MessageEntity("v1", "fil", "peer", "Message vocal", 1, 2))
+        dao.insert(AttachmentEntity("v1", "fil", ByteArray(32), 20_000, ByteArray(32), 0, 90_000, 0, 0, ATT_REMOTE, null, 0, KIND_VOICE, 30_000, ByteArray(32) { 9 }))
+        val meta = dao.metaForThread("fil").single()
+        assertEquals(KIND_VOICE, meta.kind)
+        assertEquals(30_000, meta.durationMs)
+        assertArrayEquals(ByteArray(32) { 9 }, meta.waveform)
+        // Une photo garde la sorte par défaut.
+        db.messageDao().insert(MessageEntity("p1", "fil", "peer", "Photo", 1, 2))
+        dao.insert(att("p1"))
+        assertEquals(KIND_PHOTO, dao.get("p1")!!.kind)
+    }
 }

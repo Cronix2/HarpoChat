@@ -198,13 +198,13 @@ interface AttachmentDao {
     @Query("SELECT data FROM attachments WHERE messageId = :messageId")
     suspend fun data(messageId: String): ByteArray?
 
-    @Query("SELECT messageId, state, bucket, length, width, height FROM attachments WHERE threadId = :threadId")
+    @Query("SELECT messageId, state, bucket, length, width, height, kind, durationMs, waveform FROM attachments WHERE threadId = :threadId")
     fun metaForThreadFlow(threadId: String): Flow<List<AttachmentMeta>>
 
-    @Query("SELECT messageId, state, bucket, length, width, height FROM attachments WHERE threadId = :threadId")
+    @Query("SELECT messageId, state, bucket, length, width, height, kind, durationMs, waveform FROM attachments WHERE threadId = :threadId")
     suspend fun metaForThread(threadId: String): List<AttachmentMeta>
 
-    @Query("SELECT messageId, state, bucket, length, width, height FROM attachments WHERE state = :state")
+    @Query("SELECT messageId, state, bucket, length, width, height, kind, durationMs, waveform FROM attachments WHERE state = :state")
     suspend fun inState(state: Int): List<AttachmentMeta>
 
     @Query("UPDATE attachments SET state = :state, updatedAt = :at WHERE messageId = :messageId")
