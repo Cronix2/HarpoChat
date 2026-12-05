@@ -16,13 +16,13 @@
   - reconnaissance des contacts, mentions, départ, réglages de l'administrateur.
 - **Livraison** : APK signé publié à chaque fusion dans `main`, README à jour.
 - **Ressenti** : animations sur ressorts (écrans, listes, bulles, boutons).
+- **Messages vocaux à voix transformée** (note `2026-12-05-voix-transformee-design.md`) : resynthèse sur le téléphone, hauteur remplacée, timbre lissé et normalisé, brut jamais écrit ni rejouable ; même transport que les photos.
 - **Photos anonymisées (P1 et P2)** : détection des visages sur le téléphone, masques d'office, pinceau, caméra intégrée et galerie, image réencodée sans métadonnées ; envoi par morceaux chiffrés dans une boîte éphémère, à un contact ou à un groupe, téléchargement à la demande.
 
 ## À faire
 
 ### 1. Médias anonymisés (le plus marquant pour le jury)
 
-- **Audio** : voix transformée, impossible à reconnaître.
 - **Vidéo**, plus tard : visages et voix masqués.
 - **Photos, points restants** :
   - aperçu de la caméra à vérifier sur un vrai téléphone (noir sur l'émulateur) ;

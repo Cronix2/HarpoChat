@@ -52,10 +52,12 @@ Tout se fait sur le téléphone, en Kotlin pur.
   - excitation par impulsions à la hauteur artificielle sous 3 kHz, bruit au-dessus de 4,5 kHz, avec une transition entre les deux ;
   - bruit seul pour les sons non voisés ;
   - filtrage par l'enveloppe en phase minimale, puis addition des trames ;
-  - volume normalisé.
+  - même volume que l'entrée : un silence reste un silence (un volume cible fixe amplifierait le bruit de fond).
 - **Prototype** : prototype Python, fichiers d'écoute fournis au porteur du projet le 2026-12-05.
-  - Le Kotlin reprend les mêmes paramètres.
+  - Le Kotlin reprend les mêmes paramètres et donne le même spectrogramme sur les extraits d'écoute.
   - Des tests JVM figent le comportement.
+  - La hauteur est calculée une trame sur deux (toutes les 10 ms), ce qui divise par deux le coût de YIN.
+  - **Mesure** : 14 s de voix transformées en 0,6 s sur un ordinateur ; quelques secondes au plus sur un téléphone pour un vocal de 2 minutes.
 
 ## Ce qui reste et ce qui disparaît
 
@@ -71,7 +73,8 @@ Tout se fait sur le téléphone, en Kotlin pur.
 ## Enregistrement et envoi
 
 - **Enregistrement** :
-  - un bouton micro dans la barre de saisie : on appuie pour démarrer et pour arrêter ;
+  - le bouton micro de la barre de saisie (champ vide) ouvre l'écran d'enregistrement ; la ligne « Message vocal » de la feuille « Joindre » aussi ;
+  - on appuie pour démarrer et pour arrêter ;
   - 2 minutes au plus ;
   - la permission micro est demandée au premier vocal seulement, comme pour la caméra.
 - **Aperçu** :
@@ -83,7 +86,9 @@ Tout se fait sur le téléphone, en Kotlin pur.
   - il est mis à zéro dès la fin de la transformation ;
   - le verrouillage de l'app ou son passage en arrière-plan arrête l'enregistrement et efface tout.
 - **Codage** :
-  - AAC-LC mono 16 kHz à 24 kbit/s dans un conteneur MP4, avec l'encodeur intégré d'Android (disponible dès Android 9, contrairement à Opus) ;
+  - AAC-LC mono 16 kHz à 24 kbit/s, avec l'encodeur logiciel intégré d'Android (disponible dès Android 9, contrairement à Opus) ;
+  - en **flux ADTS** plutôt qu'en MP4 : un conteneur MP4 exige un fichier, le flux ADTS reste entièrement en mémoire ;
+  - l'encodeur ajoute un retard fixe de 2 048 échantillons (128 ms) en tête, retiré au décodage, puis le son est coupé à la durée annoncée ;
   - une minute fait environ 180 Ko : palier de 256 Kio jusqu'à environ une minute, puis palier de 1 Mio.
 - **Transport** : identique aux photos (morceaux, boîte éphémère, clé envoyée après vérification des morceaux).
   - Le code d'envoi des photos est généralisé aux pièces jointes plutôt que dupliqué.
@@ -100,7 +105,7 @@ Tout se fait sur le téléphone, en Kotlin pur.
   - supprimé avec son message ;
   - jamais exportable.
 - **Lecture** :
-  - décodage en mémoire (`MediaExtractor` sur une source en mémoire) puis `AudioTrack` ;
+  - décodage en mémoire (trames ADTS données au décodeur intégré) puis `AudioTrack` ;
   - la lecture s'arrête au verrouillage ;
   - la bulle montre la forme d'onde, la durée et la progression.
 
@@ -117,4 +122,6 @@ Tout se fait sur le téléphone, en Kotlin pur.
   - aller-retour AAC ;
   - envoi et réception par le faux mesh ;
   - suppression.
-- **Essai réel** : vocal entre les deux apps de l'émulateur à travers le mesh.
+- **Essai réel** (2026-12-05) : deux vocaux (7 s et 3 s) envoyés de l'app de debug à l'app release à travers le mesh du Pi, en 9 morceaux chacun ; reçus, téléchargés et lus.
+  - Le micro de l'émulateur ne fournit qu'un quasi-silence : le rendu sonore a été jugé sur les fichiers d'écoute, pas sur l'émulateur.
+  - À refaire sur un vrai téléphone, avec une vraie voix.
