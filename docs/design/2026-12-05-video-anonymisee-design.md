@@ -4,7 +4,7 @@
 
 **Décision du porteur du projet** : enregistrer, puis anonymiser en deux passes (piste 1), avec ces limites : 30 secondes, 480p, palier de 4 Mio. Tous les visages sont masqués, sans démasquage ni masque à la main.
 
-**Serveur** : aucun format ne change (nouveau type de message chiffré, même transport que les photos). Le palier de 4 Mio (`AttachmentBucket.M4`, déjà dans le noyau v0.4.1) attend la confirmation de l'équipe serveur : 128 morceaux par boîte éphémère, débit, durée de vie.
+**Serveur** : aucun format ne change (nouveau type de message chiffré, même transport que les photos). Le palier de 4 Mio (`AttachmentBucket.M4`, déjà dans le noyau v0.4.1) est accepté tel quel par les nœuds en v0.4.1 (réponse de l'équipe serveur, 2026-12-05), sans réglage.
 
 ## But
 
@@ -100,7 +100,14 @@ Tout se fait sur le téléphone, avec les codecs intégrés d'Android.
   - durée en millisecondes ;
   - largeur et hauteur.
   - Un message dont la taille dépasse son palier, ou dont la durée dépasse 30 secondes, est refusé.
-- **Morceaux** : identiques aux photos, soit 128 morceaux de 32 Ko au palier M4.
+- **Morceaux** : identiques aux photos, soit 132 morceaux de 32 Ko au palier M4 (environ 4,2 Mio avec le surcoût).
+- **Réseau** (chiffres de l'équipe serveur) :
+  - quota par boîte de 1 000 blobs ou 50 Mio, durée de vie de 7 jours par blob : un média M4 passe largement ;
+  - le goulot est le lien entre nœuds, à 10 trames par seconde partagées par tout le trafic. Les morceaux d'un média M4 partent donc à **5 par seconde au plus**, pour ne pas faire attendre les messages des autres : environ 55 secondes pour les 264 dépôts (deux répliques) ;
+  - vérification d'une réplique et relève par le destinataire : 20 à 25 secondes chacune ;
+  - un nœud a 128 Mio de mémoire, soit une trentaine de médias M4 à la fois ; au-delà, un dépôt est perdu sans réponse, et la vérification le renvoie.
+- **Reprise** : les morceaux chiffrés sont gardés jusqu'à la fin de la vérification. Une nouvelle fermeture donnerait une autre clé, et les morceaux déjà déposés seraient perdus.
+- **Ce qu'un observateur voit** : sur le lien du téléphone, environ 264 paquets LARGE, donc le palier M4 ; entre les nœuds, les trames LARGE n'ont pas de bourrage LARGE, et une rafale de 132 trames peut se suivre jusqu'aux répliques ; la relève du destinataire révèle aussi le palier. L'étalement à 5 par seconde atténue à peine.
 - **Stockage** : une ligne de la base Android ne doit pas dépasser 2 Mo.
   - Une nouvelle table range une pièce jointe de plus de 1 Mio en parts de 1 Mio.
   - Les photos et les vocaux ne changent pas.
