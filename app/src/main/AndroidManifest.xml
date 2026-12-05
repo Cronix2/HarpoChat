@@ -12,7 +12,10 @@
         La photo est capturée en mémoire : aucun fichier, aucune copie dans la galerie.
     -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Messages vocaux : demandée au premier vocal ; le son brut reste en mémoire et est transformé avant l envoi. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <!--
         Signalement des captures (permissions normales, sans demande) : une tentative de capture
         (Android 14+) ou d'enregistrement (Android 15+) de l'écran est signalée à l'interlocuteur.
