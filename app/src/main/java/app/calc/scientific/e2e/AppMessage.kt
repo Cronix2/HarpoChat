@@ -28,6 +28,18 @@ sealed class AppMessage {
     /** Réponse de l'administrateur à une acceptation arrivée quand le groupe était déjà plein. */
     class GroupFull(val groupId: ByteArray) : AppMessage()
 
+    /** L'administrateur propose à ce membre de devenir administrateur (note 2026-12-06-transfert-admin-design.md). */
+    class GroupTransferOffer(val groupId: ByteArray) : AppMessage()
+
+    /** Réponse du membre à une offre de transfert : [accepted], sinon [reason]. */
+    class GroupTransferAnswer(val groupId: ByteArray, val accepted: Boolean, val reason: Int) : AppMessage() {
+        companion object {
+            const val DECLINED = 0
+            /** Le membre ne connaît pas tous les autres : il ne pourrait pas leur envoyer les générations. */
+            const val NOT_CONTACT_OF_ALL = 1
+        }
+    }
+
     /** Nouvelle génération : secret [secret], liste complète des membres, nom et durée de vie. */
     class GroupGen(
         val groupId: ByteArray,
@@ -35,7 +47,9 @@ sealed class AppMessage {
         val secret: ByteArray,
         val ttlSeconds: Long,
         val name: String,
-        val members: List<GroupMemberKey>
+        val members: List<GroupMemberKey>,
+        /** Rang de l'administrateur (0 sauf après un transfert du rôle). */
+        val adminRank: Int = 0
     ) : AppMessage()
 
     /** L'administrateur m'a retiré du groupe. */
@@ -154,6 +168,8 @@ sealed class AppMessage {
         private const val VOICE: Byte = 12
         private const val VIDEO: Byte = 13
         private const val GROUP_FULL_MSG: Byte = 14
+        private const val GROUP_TRANSFER_OFFER: Byte = 15
+        private const val GROUP_TRANSFER_ANSWER: Byte = 16
         private const val PHOTO_SIZE = 2 + 16 + 8 + 4 + 32 + 4 + 32 + 1 + 4 + 2 + 2
         private const val VOICE_SIZE = 2 + 16 + 8 + 4 + 32 + 4 + 32 + 1 + 4 + 4 + Voice.BARS
         private const val VIDEO_SIZE = 2 + 16 + 8 + 4 + 32 + 4 + 32 + 1 + 4 + 4 + 2 + 2
@@ -195,15 +211,21 @@ sealed class AppMessage {
             }
             is GroupDecline -> head(GROUP_DECLINE, m.groupId, 0).array()
             is GroupFull -> head(GROUP_FULL_MSG, m.groupId, 0).array()
+            is GroupTransferOffer -> head(GROUP_TRANSFER_OFFER, m.groupId, 0).array()
+            is GroupTransferAnswer -> {
+                require(m.reason in 0..255)
+                head(GROUP_TRANSFER_ANSWER, m.groupId, 2).put(if (m.accepted) 1 else 0).put(m.reason.toByte()).array()
+            }
             is GroupGen -> {
                 require(m.secret.size == KEY_BYTES)
                 require(m.members.size <= GROUP_MAX_MEMBERS) { "trop de membres" }
                 require(m.members.all { it.rank in 0..255 && it.key.size == KEY_BYTES })
                 val name = groupName(m.name)
-                head(GROUP_GEN, m.groupId, 4 + KEY_BYTES + 4 + 1 + m.members.size * (1 + KEY_BYTES) + 1 + name.size)
+                require(m.adminRank in 0..255)
+                head(GROUP_GEN, m.groupId, 4 + KEY_BYTES + 4 + 1 + m.members.size * (1 + KEY_BYTES) + 1 + name.size + 1)
                     .putInt(m.generation).put(m.secret).putInt(m.ttlSeconds.toInt()).put(m.members.size.toByte())
                     .apply { m.members.forEach { put(it.rank.toByte()).put(it.key) } }
-                    .put(name.size.toByte()).put(name).array()
+                    .put(name.size.toByte()).put(name).put(m.adminRank.toByte()).array()
             }
             is GroupRemoved -> head(GROUP_REMOVED, m.groupId, 0).array()
             is GroupDissolved -> head(GROUP_DISSOLVED, m.groupId, 0).array()
@@ -273,6 +295,12 @@ sealed class AppMessage {
                 GROUP_JOIN -> GroupJoin(bytes(buf, GROUP_ID_BYTES), bytes(buf, KEY_BYTES))
                 GROUP_DECLINE -> GroupDecline(bytes(buf, GROUP_ID_BYTES))
                 GROUP_FULL_MSG -> GroupFull(bytes(buf, GROUP_ID_BYTES))
+                GROUP_TRANSFER_OFFER -> GroupTransferOffer(bytes(buf, GROUP_ID_BYTES))
+                GROUP_TRANSFER_ANSWER -> {
+                    val gid = bytes(buf, GROUP_ID_BYTES)
+                    val accepted = buf.get().toInt() == 1
+                    GroupTransferAnswer(gid, accepted, buf.get().toInt() and 0xff)
+                }
                 GROUP_GEN -> {
                     val gid = bytes(buf, GROUP_ID_BYTES)
                     val gen = buf.int
@@ -282,7 +310,10 @@ sealed class AppMessage {
                     if (n > GROUP_MAX_MEMBERS) return null
                     val members = List(n) { GroupMemberKey(buf.get().toInt() and 0xff, bytes(buf, KEY_BYTES)) }
                     if (members.map { it.rank }.toSet().size != n) return null
-                    GroupGen(gid, gen, secret, ttl, name(buf) ?: return null, members)
+                    val name = name(buf) ?: return null
+                    // Dernier octet : rang de l'administrateur (un message tronqué est refusé).
+                    val adminRank = buf.get().toInt() and 0xff
+                    GroupGen(gid, gen, secret, ttl, name, members, adminRank)
                 }
                 GROUP_REMOVED -> GroupRemoved(bytes(buf, GROUP_ID_BYTES))
                 GROUP_DISSOLVED -> GroupDissolved(bytes(buf, GROUP_ID_BYTES))

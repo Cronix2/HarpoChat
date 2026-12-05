@@ -67,4 +67,25 @@ class GroupMessageTest {
         val m = AppMessage.decode(AppMessage.encode(AppMessage.GroupFull(id))) as AppMessage.GroupFull
         org.junit.Assert.assertArrayEquals(id, m.groupId)
     }
+
+    @Test fun generation_porte_le_rang_de_l_administrateur() {
+        val gen = roundTrip(AppMessage.GroupGen(gid, 3, Crypto.random(32), 0, "Équipe", members(4), adminRank = 2)) as AppMessage.GroupGen
+        assertEquals(2, gen.adminRank)
+        assertEquals(0, (roundTrip(AppMessage.GroupGen(gid, 3, Crypto.random(32), 0, "Équipe", members(4))) as AppMessage.GroupGen).adminRank)
+    }
+
+    @Test fun generation_de_30_membres_avec_rang_tient_dans_un_message_olm() {
+        val name = "a".repeat(AppMessage.GROUP_NAME_MAX_BYTES)
+        val gen = AppMessage.GroupGen(gid, Int.MAX_VALUE, Crypto.random(32), 604_800, name, members(AppMessage.GROUP_MAX_MEMBERS), adminRank = 29)
+        assertTrue(AppMessage.encode(gen).size <= Envelope.MAX_OLM_PLAIN)
+    }
+
+    @Test fun offre_et_reponse_de_transfert() {
+        assertArrayEquals(gid, (roundTrip(AppMessage.GroupTransferOffer(gid)) as AppMessage.GroupTransferOffer).groupId)
+        val yes = roundTrip(AppMessage.GroupTransferAnswer(gid, accepted = true, reason = 0)) as AppMessage.GroupTransferAnswer
+        assertTrue(yes.accepted)
+        val no = roundTrip(AppMessage.GroupTransferAnswer(gid, accepted = false, reason = AppMessage.GroupTransferAnswer.NOT_CONTACT_OF_ALL)) as AppMessage.GroupTransferAnswer
+        assertEquals(false, no.accepted)
+        assertEquals(AppMessage.GroupTransferAnswer.NOT_CONTACT_OF_ALL, no.reason)
+    }
 }
