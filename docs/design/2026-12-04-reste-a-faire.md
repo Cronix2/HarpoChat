@@ -7,6 +7,7 @@
 - **Façade** : calculatrice crédible, code secret et code d'effacement choisis au premier lancement, effacement silencieux, verrouillage automatique, captures bloquées.
 - **Contacts** :
   - ajout seulement par consentement (QR en personne ou invitation à distance, code de contrôle) ;
+  - vérification après coup en personne : code de sécurité de 60 chiffres, QR à scanner ou chiffres à comparer ;
   - nom généré à l'ajout, renommable ;
   - chiffrement Olm à double cliquet.
 - **Réseau** : mesh multi-sauts à 3 nœuds, trafic de couverture, boîtes sans historique au-delà de 7 jours, réception app verrouillée (PUSH en quelques secondes).
@@ -45,7 +46,6 @@ Fait (note `2026-12-04-suppression-captures-design.md`) : suppression de ses pro
 
 ### 3. Contacts
 
-- **Vérifier plus tard un contact ajouté à distance** : aujourd'hui, il reste « À vérifier » pour toujours. Il faut un écran pour comparer un code en personne et le marquer vérifié.
 - **Anciens contacts appairés avant Olm** : les inviter à refaire l'ajout, ou les retirer.
 - **Accusés de lecture** (« lu ») : le statut existe, l'envoi non. C'est optionnel : un accusé de lecture renseigne aussi l'autre sur votre activité.
 
