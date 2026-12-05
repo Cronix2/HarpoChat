@@ -9,6 +9,7 @@
   - ajout seulement par consentement (QR en personne ou invitation à distance, code de contrôle) ;
   - vérification après coup en personne : code de sécurité de 60 chiffres, QR à scanner ou chiffres à comparer ;
   - contacts d'avant Olm archivés (lecture seule), à rajouter ou supprimer ; ancien chiffrement retiré ;
+  - scanner de QR local (ZXing et caméra de l'app), sans aucun service Google ;
   - nom généré à l'ajout, renommable ;
   - chiffrement Olm à double cliquet.
 - **Réseau** : mesh multi-sauts à 3 nœuds, trafic de couverture, boîtes sans historique au-delà de 7 jours, réception app verrouillée (PUSH en quelques secondes).
@@ -39,7 +40,6 @@
     - flux d'envoi séparé, seulement app ouverte ;
     - téléchargement à la demande.
 
-- **Scanner QR** : il passe par ML Kit de Google (services Google), qui envoie des statistiques d'utilisation à Google. À remplacer par un décodeur local si l'on veut supprimer tout échange avec Google.
 
 ### 2. Suppression et captures
 

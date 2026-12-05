@@ -29,7 +29,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -57,7 +56,7 @@ private sealed class CodeState {
 }
 
 /** Dernier événement à signaler sous le code. */
-private enum class Outcome { MATCHED, MISMATCH, NOT_A_CODE, NO_SCANNER }
+private enum class Outcome { MATCHED, MISMATCH, NOT_A_CODE }
 
 /**
  * Vérification d'un contact en personne, après coup : chacun affiche le même code de sécurité
@@ -71,7 +70,7 @@ fun VerifyContactScreen(session: Session, appLock: AppLock, threadId: String, on
     var state by remember { mutableStateOf<CodeState>(CodeState.Loading) }
     var outcome by remember { mutableStateOf<Outcome?>(null) }
     var confirming by remember { mutableStateOf(false) }
-    val ctx = LocalContext.current
+    var scanning by remember { mutableStateOf(false) }
     // Le marquage survit à la sortie de l'écran, pas au verrouillage.
     val scope = session.scope
 
@@ -108,7 +107,6 @@ fun VerifyContactScreen(session: Session, appLock: AppLock, threadId: String, on
                         Outcome.MATCHED -> Success("Codes identiques : $name est vérifié.")
                         Outcome.MISMATCH -> Notice("Les codes ne correspondent pas. Ne marquez pas ce contact comme vérifié : quelqu'un a pu s'interposer lors de l'ajout. Refaites l'ajout en personne.")
                         Outcome.NOT_A_CODE -> Notice("Ce QR n'est pas un code de vérification. Sur le téléphone de $name, ouvrez la conversation puis « Vérifier le contact ».")
-                        Outcome.NO_SCANNER -> Notice("Scanner indisponible sur cet appareil (services Google requis) : comparez les chiffres.")
                         null -> Unit
                     }
                     if (verified) {
@@ -116,18 +114,7 @@ fun VerifyContactScreen(session: Session, appLock: AppLock, threadId: String, on
                     } else if (confirming) {
                         Confirm(name, onCancel = { confirming = false }, onConfirm = { confirming = false; outcome = Outcome.MATCHED; mark(true) })
                     } else {
-                        PrimaryButton("Scanner son code", {
-                            outcome = null
-                            scanQr(ctx, appLock,
-                                onCode = { text ->
-                                    outcome = when (SafetyCode.check(s.code, text)) {
-                                        SafetyCode.Scan.MATCH -> Outcome.MATCHED.also { mark(true) }
-                                        SafetyCode.Scan.MISMATCH -> Outcome.MISMATCH
-                                        SafetyCode.Scan.NOT_A_CODE -> Outcome.NOT_A_CODE
-                                    }
-                                },
-                                onUnavailable = { outcome = Outcome.NO_SCANNER })
-                        }, Modifier.fillMaxWidth(), icon = LineIcons.Scan)
+                        PrimaryButton("Scanner son code", { outcome = null; scanning = true }, Modifier.fillMaxWidth(), icon = LineIcons.Scan)
                         SecondaryButton("Les codes sont identiques", { outcome = null; confirming = true }, Modifier.fillMaxWidth())
                     }
                     Text(
@@ -137,6 +124,23 @@ fun VerifyContactScreen(session: Session, appLock: AppLock, threadId: String, on
                 }
             }
         }
+    }
+
+    if (scanning) {
+        val code = (state as? CodeState.Ready)?.code
+        QrScanScreen(
+            hint = "Visez le QR du code de sécurité affiché sur le téléphone de $name.",
+            onCode = { text ->
+                scanning = false
+                if (code != null) outcome = when (SafetyCode.check(code, text)) {
+                    SafetyCode.Scan.MATCH -> Outcome.MATCHED.also { mark(true) }
+                    SafetyCode.Scan.MISMATCH -> Outcome.MISMATCH
+                    SafetyCode.Scan.NOT_A_CODE -> Outcome.NOT_A_CODE
+                }
+            },
+            onClose = { scanning = false },
+            onExternal = appLock::expectExternalActivity
+        )
     }
 }
 

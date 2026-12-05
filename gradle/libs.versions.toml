@@ -1,7 +1,6 @@
 [versions]
 navigationVersion = "2.9.3"
 sqlcipherAndroidVersion = "4.6.1"
-codeScannerVersion = "16.1.0"
 jsonVersion = "20240303"
 activityVersion = "1.10.1"
 agp = "8.12.0"
@@ -34,7 +33,6 @@ zxingAndroidEmbedded = "4.3.0"
 androidx-lifecycle-process = { module = "androidx.lifecycle:lifecycle-process", version.ref = "lifecycleVersion" }
 androidx-navigation-compose = { module = "androidx.navigation:navigation-compose", version.ref = "navigationVersion" }
 sqlcipher-android = { module = "net.zetetic:sqlcipher-android", version.ref = "sqlcipherAndroidVersion" }
-play-services-code-scanner = { module = "com.google.android.gms:play-services-code-scanner", version.ref = "codeScannerVersion" }
 json = { module = "org.json:json", version.ref = "jsonVersion" }
 android-database-sqlcipher = { module = "net.zetetic:android-database-sqlcipher", version.ref = "sqlcipherVersion" }
 androidx-activity-compose-v1101 = { module = "androidx.activity:activity-compose", version.ref = "activityVersion" }

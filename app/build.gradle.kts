@@ -167,9 +167,7 @@ dependencies {
     implementation(libs.sqlcipher.android)
     implementation(libs.androidx.sqlite.ktx)
 
-    // ---------- QR : scan via Google Code Scanner (aucune permission CAMERA) ----------
-    implementation(libs.play.services.code.scanner)
-    // Génération de QR : ZXing core seul (zxing-android-embedded déclarait CAMERA)
+    // ---------- QR : génération et lecture sur le téléphone avec ZXing core (aucun service Google) ----------
     implementation(libs.core)
 
     // ---------- Réseau : noyau harpochat-core (bindings uniffi via JNA) + WebSocket OkHttp ----------

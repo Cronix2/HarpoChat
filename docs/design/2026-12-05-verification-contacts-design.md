@@ -13,7 +13,7 @@
 
 ## Pistes étudiées
 
-1. **QR, chiffres en secours (retenue)** : l'un scanne le QR de l'autre, le contact est marqué vérifié si les codes correspondent ; sans services Google (scanner indisponible), on compare les chiffres à l'œil.
+1. **QR, chiffres en secours (retenue)** : l'un scanne le QR de l'autre, le contact est marqué vérifié si les codes correspondent ; on peut aussi comparer les chiffres à l'œil. (Le scanner est local depuis la note `2026-12-05-scanner-local-design.md`.)
 2. **Chiffres seuls** : 60 chiffres sont fastidieux à comparer ; un code plus court affaiblirait la protection.
 3. **QR seul** : impossible sur un téléphone sans services Google.
 
