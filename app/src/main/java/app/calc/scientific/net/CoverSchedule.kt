@@ -38,4 +38,10 @@ object CoverSchedule {
         val v = u.coerceIn(0.0, 1.0 - 1e-12)
         return (-ln(1.0 - v) / rateHz * 1000.0).roundToLong()
     }
+
+    /** Flux LARGE des pièces jointes : 10 paquets/s, 5 tant qu'un média de 4 Mio est en dépôt. */
+    const val LARGE_RATE_HZ = 10.0
+    const val LARGE_SLOW_HZ = 5.0
+
+    fun largeRate(slowPending: Int): Double = if (slowPending > 0) LARGE_SLOW_HZ else LARGE_RATE_HZ
 }

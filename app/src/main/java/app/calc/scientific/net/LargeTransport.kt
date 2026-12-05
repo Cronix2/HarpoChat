@@ -9,7 +9,7 @@ import app.calc.scientific.messaging.ChunkCollector
  */
 interface LargeTransport {
     /** Dépose chaque blob sur chaque réplique ; rend la main quand toutes les copies sont parties. */
-    suspend fun putLarge(box: ByteArray, epoch: Long, blobs: List<ByteArray>)
+    suspend fun putLarge(box: ByteArray, epoch: Long, blobs: List<ByteArray>, slow: Boolean = false)
 
     /**
      * Relève la boîte jusqu'à ce que [collector] soit complet, ou abandonne (aucun progrès).

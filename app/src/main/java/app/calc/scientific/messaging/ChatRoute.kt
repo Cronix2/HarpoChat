@@ -60,6 +60,9 @@ import app.calc.scientific.media.voice.AacCodec
 import app.calc.scientific.media.voice.VoiceMorph
 import app.calc.scientific.media.voice.VoicePlayer
 import app.calc.scientific.ui.VoiceUi
+import app.calc.scientific.ui.VideoUi
+import app.calc.scientific.data.KIND_VIDEO
+import app.calc.scientific.data.AttachmentStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -75,7 +78,10 @@ fun ChatRoute(
     onGallery: () -> Unit = {},
     onVoice: () -> Unit = {},
     onVerify: () -> Unit = {},
-    onAddContact: () -> Unit = {}
+    onAddContact: () -> Unit = {},
+    onVideo: () -> Unit = {},
+    onVideoGallery: () -> Unit = {},
+    onOpenVideo: (String) -> Unit = {}
 ) {
     val repo = session.repo
     val post = session.post
@@ -95,6 +101,9 @@ fun ChatRoute(
     }
     val voices = remember(photoRows, transfers) {
         photoRows.filter { it.kind == KIND_VOICE }.associate { it.messageId to it.toVoiceUi(transfers[it.messageId]) }
+    }
+    val videos = remember(photoRows, transfers) {
+        photoRows.filter { it.kind == KIND_VIDEO }.associate { it.messageId to it.toVideoUi(transfers[it.messageId]) }
     }
     // Lecture des vocaux : un seul à la fois, arrêtée en quittant la conversation (et au verrouillage).
     val uiScope = rememberCoroutineScope()
@@ -173,6 +182,18 @@ fun ChatRoute(
         },
         loadPhoto = { id -> session.db.attachmentDao().data(id) },
         onVoice = onVoice,
+        videoOf = { videos[it] },
+        loadVideo = { id -> AttachmentStore.get(session.db, id) },
+        onVideoTap = { id ->
+            when (videos[id]?.state) {
+                PhotoState.REMOTE, PhotoState.DOWNLOAD_FAILED -> post.attachments.download(id)
+                PhotoState.SEND_FAILED -> post.attachments.retry(id)
+                PhotoState.READY, PhotoState.SENDING -> onOpenVideo(id)
+                else -> Unit
+            }
+        },
+        onVideo = if (legacy) null else onVideo,
+        onVideoGallery = if (legacy) null else onVideoGallery,
         voiceOf = { voices[it] },
         voicePlaying = playing,
         voiceProgress = position,
@@ -311,6 +332,11 @@ private fun LegacyBanner(onAddContact: () -> Unit, onDelete: () -> Unit) {
             }
         }
     }
+}
+
+/** État d'une vidéo pour la bulle. */
+private fun AttachmentMeta.toVideoUi(p: AttachmentPost.Progress?): VideoUi = toUi(p).let {
+    VideoUi(it.state, durationMs, width, height, length, it.done, it.total)
 }
 
 /** État d'un vocal pour la bulle. */

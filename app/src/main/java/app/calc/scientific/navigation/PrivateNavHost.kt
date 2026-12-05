@@ -41,6 +41,10 @@ import app.calc.scientific.messaging.ConversationsScreen
 import app.calc.scientific.messaging.GroupInfoScreen
 import app.calc.scientific.messaging.NewGroupScreen
 import app.calc.scientific.messaging.VerifyContactScreen
+import app.calc.scientific.media.video.VideoCameraScreen
+import app.calc.scientific.media.video.VideoDraft
+import app.calc.scientific.media.video.VideoScreen
+import app.calc.scientific.media.video.VideoPlayerScreen
 import app.calc.scientific.security.AppLock
 import app.calc.scientific.security.Session
 import app.calc.scientific.settings.ChangeCodesScreen
@@ -60,6 +64,9 @@ private object Routes {
     const val PHOTO = "photo/{threadId}"
     const val VOICE = "voice/{threadId}"
     const val VERIFY = "verify/{threadId}"
+    const val VIDEO_CAMERA = "videocam/{threadId}"
+    const val VIDEO = "video/{threadId}"
+    const val PLAYER = "player/{messageId}"
     fun chat(id: String) = "chat/$id"
     fun groupInvite(id: String) = "group/$id/invite"
     fun groupInfo(id: String) = "group/$id"
@@ -67,6 +74,9 @@ private object Routes {
     fun photo(id: String) = "photo/$id"
     fun voice(id: String) = "voice/$id"
     fun verify(id: String) = "verify/$id"
+    fun videoCamera(id: String) = "videocam/$id"
+    fun video(id: String) = "video/$id"
+    fun player(id: String) = "player/$id"
 }
 
 /**
@@ -95,6 +105,20 @@ fun PrivateNavHost(session: Session, appLock: AppLock) {
             if (bmp == null) Toast.makeText(context, "Photo illisible", Toast.LENGTH_SHORT).show()
             else openEditor(threadId, bmp)
         }
+    }
+    // Vidéo de la galerie : lue sans copie, par son descripteur, une fois le sélecteur refermé.
+    var videoThread by rememberSaveable { mutableStateOf<String?>(null) }
+    val pickVideo = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        appLock.expectExternalActivity(false)
+        val threadId = videoThread ?: return@rememberLauncherForActivityResult
+        if (uri == null) return@rememberLauncherForActivityResult
+        session.video.start(threadId, VideoDraft.Source.Gallery(uri))
+        nav.navigate(Routes.video(threadId)) { popUpTo(Routes.chat(threadId)) }
+    }
+    fun openVideoGallery(threadId: String) {
+        videoThread = threadId
+        appLock.expectExternalActivity(true)
+        pickVideo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
     }
     fun openGallery(threadId: String) {
         photoThread = threadId
@@ -133,8 +157,32 @@ fun PrivateNavHost(session: Session, appLock: AppLock) {
                 onGallery = { openGallery(entry.arguments?.getString("threadId").orEmpty()) },
                 onVoice = { nav.navigate(Routes.voice(entry.arguments?.getString("threadId").orEmpty())) },
                 onVerify = { nav.navigate(Routes.verify(entry.arguments?.getString("threadId").orEmpty())) },
-                onAddContact = { nav.navigate(Routes.ADD) }
+                onAddContact = { nav.navigate(Routes.ADD) },
+                onVideo = { nav.navigate(Routes.videoCamera(entry.arguments?.getString("threadId").orEmpty())) },
+                onVideoGallery = { openVideoGallery(entry.arguments?.getString("threadId").orEmpty()) },
+                onOpenVideo = { id -> nav.navigate(Routes.player(id)) }
             )
+        }
+        composable(Routes.VIDEO_CAMERA, arguments = listOf(navArgument("threadId") { type = NavType.StringType })) { entry ->
+            val threadId = entry.arguments?.getString("threadId").orEmpty()
+            VideoCameraScreen(
+                onRecorded = { mp4 ->
+                    session.video.start(threadId, VideoDraft.Source.Recorded(mp4))
+                    nav.navigate(Routes.video(threadId)) { popUpTo(Routes.chat(threadId)) }
+                },
+                onUseGallery = { nav.popBackStack(); openVideoGallery(threadId) },
+                onClose = { nav.popBackStack() },
+                onExternal = appLock::expectExternalActivity
+            )
+        }
+        composable(Routes.PLAYER, arguments = listOf(navArgument("messageId") { type = NavType.StringType })) { entry ->
+            VideoPlayerScreen(session, entry.arguments?.getString("messageId").orEmpty(), onClose = {
+                if (nav.currentDestination?.route == Routes.PLAYER) nav.popBackStack()
+            })
+        }
+        composable(Routes.VIDEO, arguments = listOf(navArgument("threadId") { type = NavType.StringType })) {
+            // Un seul retour, même si « Envoyer » et le retour arrivent ensemble.
+            VideoScreen(session, onDone = { if (nav.currentDestination?.route == Routes.VIDEO) nav.popBackStack() })
         }
         composable(Routes.VERIFY, arguments = listOf(navArgument("threadId") { type = NavType.StringType })) { entry ->
             VerifyContactScreen(session, appLock, entry.arguments?.getString("threadId").orEmpty(), onBack = { nav.popBackStack() })

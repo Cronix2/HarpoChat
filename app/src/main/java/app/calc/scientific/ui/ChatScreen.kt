@@ -134,6 +134,9 @@ fun ChatScreen(
     onGallery: (() -> Unit)? = null,
     /** Message vocal à voix transformée (null : indisponible). */
     onVoice: (() -> Unit)? = null,
+    /** Vidéo anonymisée : caméra de l'app, ou galerie (null : indisponible). */
+    onVideo: (() -> Unit)? = null,
+    onVideoGallery: (() -> Unit)? = null,
     /** Vocal d'un message (null : pas un vocal). */
     voiceOf: (String) -> VoiceUi? = { null },
     /** Vocal en cours de lecture et son avancement. */
@@ -141,6 +144,10 @@ fun ChatScreen(
     voiceProgress: Float = 0f,
     /** Appui sur un vocal : lire, arrêter, télécharger ou renvoyer selon son état. */
     onVoiceTap: (String) -> Unit = {},
+    /** Vidéo d'un message (null : pas une vidéo), ses octets pour la première image, et l'appui. */
+    videoOf: (String) -> VideoUi? = { null },
+    loadVideo: suspend (String) -> ByteArray? = { null },
+    onVideoTap: (String) -> Unit = {},
     /** Photo d'un message (null : message texte). */
     photoOf: (String) -> PhotoUi? = { null },
     /** Appui sur une photo qui n'est pas prête : télécharger ou renvoyer. */
@@ -185,7 +192,10 @@ fun ChatScreen(
                                 voice = voiceOf(m.id),
                                 voicePlaying = voicePlaying == m.id,
                                 voiceProgress = voiceProgress,
-                                onVoiceTap = { onVoiceTap(m.id) }
+                                onVoiceTap = { onVoiceTap(m.id) },
+                                video = videoOf(m.id),
+                                loadVideo = loadVideo,
+                                onVideoTap = { onVideoTap(m.id) }
                             ) { p ->
                                 if (p.state == PhotoState.READY) viewing = m.id else onPhotoAction(m.id)
                             }
@@ -235,7 +245,9 @@ fun ChatScreen(
         onDismiss = { showAttach = false },
         onCamera = onCamera?.let { f -> { showAttach = false; f() } },
         onGallery = onGallery?.let { f -> { showAttach = false; f() } },
-        onVoice = onVoice?.let { f -> { showAttach = false; f() } }
+        onVoice = onVoice?.let { f -> { showAttach = false; f() } },
+        onVideo = onVideo?.let { f -> { showAttach = false; f() } },
+        onVideoGallery = onVideoGallery?.let { f -> { showAttach = false; f() } }
     )
 }
 
@@ -359,6 +371,9 @@ private fun Bubble(
     voicePlaying: Boolean = false,
     voiceProgress: Float = 0f,
     onVoiceTap: () -> Unit = {},
+    video: VideoUi? = null,
+    loadVideo: suspend (String) -> ByteArray? = { null },
+    onVideoTap: () -> Unit = {},
     onPhotoTap: (PhotoUi) -> Unit = {}
 ) {
     val shape = if (m.isMine) RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp) else RoundedCornerShape(20.dp, 20.dp, 20.dp, 6.dp)
@@ -378,6 +393,8 @@ private fun Bubble(
                 PhotoContent(m.id, photo, m.isMine, loadPhoto, onLongPress) { onPhotoTap(photo) }
             } else if (voice != null) {
                 VoiceContent(voice, m.isMine, voicePlaying, voiceProgress, onLongPress, onVoiceTap)
+            } else if (video != null) {
+                VideoContent(m.id, video, m.isMine, loadVideo, onLongPress, onVideoTap)
             } else if (mentionName == null) {
                 Text(m.text, style = MaterialTheme.typography.bodyMedium, color = textColor)
             } else {
@@ -493,13 +510,18 @@ private fun RoundAction(icon: ImageVector, description: String, onClick: () -> U
 /** Pièces jointes : photos anonymisées et voix transformée actives ; fichiers annoncés. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AttachSheet(onDismiss: () -> Unit, onCamera: (() -> Unit)?, onGallery: (() -> Unit)?, onVoice: (() -> Unit)?) {
+private fun AttachSheet(
+    onDismiss: () -> Unit, onCamera: (() -> Unit)?, onGallery: (() -> Unit)?, onVoice: (() -> Unit)?,
+    onVideo: (() -> Unit)?, onVideoGallery: (() -> Unit)?
+) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Palette.Sheet) {
         Column(Modifier.navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Joindre", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = 8.dp))
             AttachRow(LineIcons.Camera, "Caméra", "Visages masqués avant l'envoi, rien n'est enregistré", onCamera)
             AttachRow(LineIcons.Image, "Galerie", "Visages masqués et position retirée avant l'envoi", onGallery)
             AttachRow(LineIcons.Mic, "Message vocal", "Voix transformée sur ce téléphone avant l'envoi", onVoice)
+            AttachRow(LineIcons.Video, "Vidéo", "Visages masqués et voix transformée, rien n'est enregistré", onVideo)
+            AttachRow(LineIcons.VideoFile, "Vidéo de la galerie", "Visages masqués, voix transformée, 30 secondes au plus", onVideoGallery)
             AttachRow(LineIcons.File, "Fichier", "Métadonnées retirées")
             Text(
                 "Les fichiers arrivent avec une prochaine version.",

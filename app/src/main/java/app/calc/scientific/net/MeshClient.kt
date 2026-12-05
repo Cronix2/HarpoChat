@@ -85,6 +85,8 @@ class MeshClient(
     /** Blobs reçus dans une boîte surveillée. L'ACK part quand le traitement a réussi. */
     @Volatile var inbound: (suspend (box: ByteArray, blob: ByteArray) -> Unit)? = null
     private val largeSignal = Channel<Unit>(Channel.CONFLATED)
+    /** Dépôts de médias de 4 Mio en cours : le flux LARGE ralentit à [LARGE_SLOW_HZ]. */
+    private val slowPuts = AtomicInteger(0)
     private val mailboxes = Mailboxes(
         inbound = { box, blob -> inbound?.invoke(box, blob) ?: error("aucun destinataire") },
         onLargeQueued = { largeSignal.trySend(Unit) }
@@ -239,19 +241,29 @@ class MeshClient(
             val packet = mailboxes.nextLargePacket()
             if (packet == null) { largeSignal.receive(); continue }
             l.send(FfiFrameKind.SPHINX, packet, FfiSizeClass.LARGE)
-            delay(CoverSchedule.nextDelayMs(LARGE_RATE_HZ, rnd.nextDouble()))
+            delay(CoverSchedule.nextDelayMs(largeRateHz(), rnd.nextDouble()))
         }
     }
 
     // ---------------------------------------------------------------- pièces jointes
 
-    override suspend fun putLarge(box: ByteArray, epoch: Long, blobs: List<ByteArray>) {
+    override suspend fun putLarge(box: ByteArray, epoch: Long, blobs: List<ByteArray>, slow: Boolean) {
         if (blobs.isEmpty()) return
         val left = AtomicInteger(blobs.size)
         val all = CompletableDeferred<Unit>()
-        blobs.forEach { b -> mailboxes.putLarge(box, epoch.toUInt(), b) { if (left.decrementAndGet() == 0) all.complete(Unit) } }
-        withTimeout(PUT_LARGE_TIMEOUT_MS) { all.await() }
+        if (slow) slowPuts.incrementAndGet()
+        try {
+            blobs.forEach { b -> mailboxes.putLarge(box, epoch.toUInt(), b) { if (left.decrementAndGet() == 0) all.complete(Unit) } }
+            // Deux répliques par morceau, au débit réduit : le délai suit le nombre de morceaux.
+            val budget = if (slow) maxOf(PUT_LARGE_TIMEOUT_MS, (blobs.size * 2 * 1000 / LARGE_SLOW_HZ).toLong() * 2) else PUT_LARGE_TIMEOUT_MS
+            withTimeout(budget) { all.await() }
+        } finally {
+            if (slow) slowPuts.decrementAndGet()
+        }
     }
+
+    /** Débit du flux LARGE : réduit tant qu'un média de 4 Mio est en cours de dépôt. */
+    private fun largeRateHz(): Double = CoverSchedule.largeRate(slowPuts.get())
 
     override suspend fun fetchLarge(box: ByteArray, epoch: Long, collector: ChunkCollector, onProgress: (Int) -> Unit): Boolean {
         boost(+1)
@@ -408,7 +420,9 @@ class MeshClient(
         const val DIRECTORY_REFRESH_MS = 60 * 60 * 1000L
         const val MAX_BACKOFF_MS = 60_000L
         /** Flux LARGE : paquets par seconde en moyenne (la passerelle en admet 50). */
-        const val LARGE_RATE_HZ = 10.0
+        const val LARGE_RATE_HZ = CoverSchedule.LARGE_RATE_HZ
+        /** Débit des médias de 4 Mio : les liens entre nœuds n'émettent que 10 trames/s pour tout le monde. */
+        const val LARGE_SLOW_HZ = CoverSchedule.LARGE_SLOW_HZ
         /** Débit descendant demandé pendant une relève LARGE (plafond de la passerelle). */
         const val LARGE_DOWN_RATE_HZ = 10.0
         const val PUT_LARGE_TIMEOUT_MS = 120_000L

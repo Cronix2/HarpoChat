@@ -558,6 +558,9 @@ class PostOffice(
             is AppMessage.Voice -> if (attachments.receive(peer.threadId, "peer", m)) {
                 queue(peer.boxOut, seal(peer, AppMessage.Receipt(listOf(m.id))), null)
             }
+            is AppMessage.Video -> if (attachments.receive(peer.threadId, "peer", m)) {
+                queue(peer.boxOut, seal(peer, AppMessage.Receipt(listOf(m.id))), null)
+            }
             is AppMessage.Receipt -> m.ids.forEach { messages.raiseStatus(it.hex(), MessageStatus.DELIVERED.code) }
             else -> if (groups.isGroupControl(m)) dispatch(groups.onControl(peer.threadId, m))
         }

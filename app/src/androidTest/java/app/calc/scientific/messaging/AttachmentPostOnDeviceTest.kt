@@ -12,6 +12,9 @@ import app.calc.scientific.data.ATT_SENT
 import app.calc.scientific.data.ATT_UPLOADING
 import app.calc.scientific.data.ATT_UPLOAD_FAILED
 import app.calc.scientific.data.AppDatabase
+import app.calc.scientific.data.PART_SEALED
+import app.calc.scientific.data.KIND_VIDEO
+import app.calc.scientific.data.AttachmentStore
 import app.calc.scientific.data.KIND_VOICE
 import app.calc.scientific.data.ThreadEntity
 import app.calc.scientific.e2e.AppMessage
@@ -43,11 +46,13 @@ class AttachmentPostOnDeviceTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /** Boîtes du mesh simulé : morceaux par boîte. [drop] perd au premier dépôt les index donnés. */
-    private class FakeMesh(var drop: Set<Int> = emptySet(), var tamper: Boolean = false, var dropForever: Boolean = false) : LargeTransport {
+    private class FakeMesh(var drop: Set<Int> = emptySet(), var tamper: Boolean = false, var dropForever: Boolean = false, var fetchFails: Boolean = false) : LargeTransport {
         val boxes = HashMap<String, MutableList<ByteArray>>()
         var puts = 0
-        override suspend fun putLarge(box: ByteArray, epoch: Long, blobs: List<ByteArray>) {
+        val slow = ArrayList<Boolean>()
+        override suspend fun putLarge(box: ByteArray, epoch: Long, blobs: List<ByteArray>, slow: Boolean) {
             puts++
+            this.slow += slow
             val list = boxes.getOrPut(box.toList().toString() + epoch) { ArrayList() }
             for (b in blobs) {
                 val i = attachmentChunkIndex(b).toInt()
@@ -56,6 +61,7 @@ class AttachmentPostOnDeviceTest {
             }
         }
         override suspend fun fetchLarge(box: ByteArray, epoch: Long, collector: ChunkCollector, onProgress: (Int) -> Unit): Boolean {
+            if (fetchFails) return false
             boxes[box.toList().toString() + epoch].orEmpty().forEachIndexed { n, b -> collector.add(b, ByteArray(16) { n.toByte() }); onProgress(collector.count) }
             return collector.complete
         }
@@ -119,6 +125,57 @@ class AttachmentPostOnDeviceTest {
         b.download(id).join()
         assertEquals(ATT_READY, dbB.attachmentDao().get(id)!!.state)
         assertArrayEquals(data, dbB.attachmentDao().data(id))
+    }
+
+    @Test fun video_envoyee_et_recue_par_le_faux_mesh() = runBlocking {
+        thread(dbA); thread(dbB)
+        val mesh = FakeMesh()
+        val data = jpeg(3 * 1024 * 1024)
+        val (id, job) = post(dbA, mesh).send("fil", data, AttachmentPost.Media.Video(24_000, 848, 480))
+        job.join()
+        assertEquals(ATT_SENT, dbA.attachmentDao().get(id)!!.state)
+        val video = sent.single().second as AppMessage.Video
+        assertEquals(AppMessage.Video.BUCKET_4M, video.bucket)
+        assertEquals(24_000, video.durationMs)
+        assertEquals(848, video.width)
+        assertTrue("un média de 4 Mio part au débit réduit", mesh.slow.all { it })
+        assertEquals(AttachmentPost.BODY_VIDEO, dbA.messageDao().messagesFlow("fil").first().single().body)
+        assertArrayEquals(data, AttachmentStore.get(dbA, id))
+        // Morceaux scellés effacés une fois la vérification réussie.
+        assertTrue(dbA.attachmentDao().parts(id, PART_SEALED).isEmpty())
+
+        val b = post(dbB, mesh)
+        dbB.runInTransactionSuspend { assertTrue(b.receive("fil", "peer", video)) }
+        assertEquals(KIND_VIDEO, dbB.attachmentDao().get(id)!!.kind)
+        b.download(id).join()
+        assertEquals(ATT_READY, dbB.attachmentDao().get(id)!!.state)
+        assertArrayEquals(data, AttachmentStore.get(dbB, id))
+    }
+
+    @Test fun une_photo_part_au_debit_normal() = runBlocking {
+        thread(dbA)
+        val mesh = FakeMesh()
+        post(dbA, mesh).send("fil", jpeg(100_000), photo(800, 600)).second.join()
+        assertTrue(mesh.slow.none { it })
+    }
+
+    @Test fun reprise_sans_resceller() = runBlocking {
+        thread(dbA)
+        val mesh = FakeMesh(fetchFails = true)
+        val a = post(dbA, mesh)
+        val (id, job) = a.send("fil", jpeg(300_000), photo(800, 600))
+        job.join()
+        assertEquals(ATT_UPLOAD_FAILED, dbA.attachmentDao().get(id)!!.state)
+        val key = dbA.attachmentDao().get(id)!!.key.copyOf()
+        val putsBefore = mesh.puts
+        assertTrue(dbA.attachmentDao().parts(id, PART_SEALED).isNotEmpty())
+        // Le réseau revient : la reprise vérifie d'abord, avec la même clé, sans redéposer ce qui est déjà là.
+        mesh.fetchFails = false
+        a.retry(id).join()
+        assertEquals(ATT_SENT, dbA.attachmentDao().get(id)!!.state)
+        assertArrayEquals(key, dbA.attachmentDao().get(id)!!.key)
+        assertArrayEquals(key, (sent.single().second as AppMessage.Photo).key)
+        assertEquals(putsBefore, mesh.puts)
     }
 
     @Test fun morceau_perdu_redepose() = runBlocking {
