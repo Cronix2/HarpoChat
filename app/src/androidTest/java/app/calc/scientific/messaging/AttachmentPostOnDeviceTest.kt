@@ -12,6 +12,7 @@ import app.calc.scientific.data.ATT_SENT
 import app.calc.scientific.data.ATT_UPLOADING
 import app.calc.scientific.data.ATT_UPLOAD_FAILED
 import app.calc.scientific.data.AppDatabase
+import app.calc.scientific.data.KIND_VOICE
 import app.calc.scientific.data.ThreadEntity
 import app.calc.scientific.e2e.AppMessage
 import app.calc.scientific.net.LargeTransport
@@ -33,9 +34,9 @@ import org.corekit.attachmentChunkIndex
 import java.security.MessageDigest
 import java.util.Random
 
-/** Envoi et réception d'une photo avec le vrai noyau, entre deux bases, par un transport factice. */
+/** Envoi et réception de pièces jointes (photo, vocal) avec le vrai noyau, entre deux bases, par un transport factice. */
 @RunWith(AndroidJUnit4::class)
-class PhotoPostOnDeviceTest {
+class AttachmentPostOnDeviceTest {
     private val ctx = InstrumentationRegistry.getInstrumentation().targetContext
     private val dbA = Room.inMemoryDatabaseBuilder(ctx, AppDatabase::class.java).build()
     private val dbB = Room.inMemoryDatabaseBuilder(ctx, AppDatabase::class.java).build()
@@ -60,8 +61,9 @@ class PhotoPostOnDeviceTest {
         }
     }
 
-    private val sent = ArrayList<Pair<String, AppMessage.Photo>>()
-    private fun post(db: AppDatabase, mesh: FakeMesh) = PhotoPost(db, scope, mesh, { threadId, _, m -> sent += threadId to m })
+    private val sent = ArrayList<Pair<String, AppMessage>>()
+    private fun post(db: AppDatabase, mesh: FakeMesh) = AttachmentPost(db, scope, mesh, { threadId, _, m -> sent += threadId to m })
+    private fun photo(w: Int, h: Int) = AttachmentPost.Media.Photo(w, h)
 
     private fun jpeg(size: Int) = ByteArray(size).also { Random(size.toLong()).nextBytes(it) }
 
@@ -74,9 +76,10 @@ class PhotoPostOnDeviceTest {
         val mesh = FakeMesh()
         val data = jpeg(340_000)
         val a = post(dbA, mesh)
-        val id = a.send("fil", data, 1600, 1200).let { (id, job) -> job.join(); id }
+        val id = a.send("fil", data, photo(1600, 1200)).let { (id, job) -> job.join(); id }
         assertEquals(ATT_SENT, dbA.attachmentDao().get(id)!!.state)
-        val (threadId, photo) = sent.single()
+        val (threadId, m) = sent.single()
+        val photo = m as AppMessage.Photo
         assertEquals("fil", threadId)
         assertEquals(AppMessage.Photo.BUCKET_1M, photo.bucket)
         assertEquals(340_000, photo.length)
@@ -92,10 +95,36 @@ class PhotoPostOnDeviceTest {
         assertArrayEquals(data, dbB.attachmentDao().data(id))
     }
 
+    @Test fun vocal_envoye_puis_telecharge() = runBlocking {
+        thread(dbA); thread(dbB)
+        val mesh = FakeMesh()
+        val data = jpeg(90_000) // flux AAC simulé
+        val wave = ByteArray(AppMessage.Voice.BARS) { it.toByte() }
+        val (id, job) = post(dbA, mesh).send("fil", data, AttachmentPost.Media.Voice(30_000, wave))
+        job.join()
+        assertEquals(ATT_SENT, dbA.attachmentDao().get(id)!!.state)
+        val voice = sent.single().second as AppMessage.Voice
+        assertEquals(AppMessage.Photo.BUCKET_256K, voice.bucket)
+        assertEquals(30_000, voice.durationMs)
+        assertArrayEquals(wave, voice.waveform)
+        assertEquals(AttachmentPost.BODY_VOICE, dbA.messageDao().messagesFlow("fil").first().single().body)
+
+        val b = post(dbB, mesh)
+        dbB.runInTransactionSuspend { assertTrue(b.receive("fil", "peer", voice)) }
+        val row = dbB.attachmentDao().get(id)!!
+        assertEquals(KIND_VOICE, row.kind)
+        assertEquals(30_000, row.durationMs)
+        assertArrayEquals(wave, row.waveform)
+        assertEquals(AttachmentPost.BODY_VOICE, dbB.messageDao().messagesFlow("fil").first().single().body)
+        b.download(id).join()
+        assertEquals(ATT_READY, dbB.attachmentDao().get(id)!!.state)
+        assertArrayEquals(data, dbB.attachmentDao().data(id))
+    }
+
     @Test fun morceau_perdu_redepose() = runBlocking {
         thread(dbA)
         val mesh = FakeMesh(drop = setOf(3, 7))
-        val (id, job) = post(dbA, mesh).send("fil", jpeg(100_000), 800, 600)
+        val (id, job) = post(dbA, mesh).send("fil", jpeg(100_000), photo(800, 600))
         job.join()
         assertEquals(ATT_SENT, dbA.attachmentDao().get(id)!!.state)
         assertEquals(2, mesh.puts)
@@ -105,7 +134,7 @@ class PhotoPostOnDeviceTest {
     @Test fun morceau_toujours_absent_le_message_ne_part_pas() = runBlocking {
         thread(dbA)
         val mesh = FakeMesh(drop = setOf(0), dropForever = true)
-        val (id, job) = post(dbA, mesh).send("fil", jpeg(100_000), 800, 600)
+        val (id, job) = post(dbA, mesh).send("fil", jpeg(100_000), photo(800, 600))
         job.join()
         assertEquals(ATT_UPLOAD_FAILED, dbA.attachmentDao().get(id)!!.state)
         assertTrue(sent.isEmpty())
@@ -114,7 +143,7 @@ class PhotoPostOnDeviceTest {
     @Test fun morceau_modifie_refuse() = runBlocking {
         thread(dbA); thread(dbB)
         val mesh = FakeMesh()
-        val (id, job) = post(dbA, mesh).send("fil", jpeg(50_000), 400, 300)
+        val (id, job) = post(dbA, mesh).send("fil", jpeg(50_000), photo(400, 300))
         job.join()
         // Un nœud malveillant modifie les morceaux après coup.
         mesh.boxes.values.forEach { l -> l.replaceAll { b -> b.copyOf().also { it[it.size - 20] = (it[it.size - 20].toInt() xor 1).toByte() } } }

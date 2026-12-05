@@ -70,8 +70,8 @@ class PostOffice(
     private val groups = GroupOffice(groupDao, threads)
     private val groupMail = GroupMail(db, pickleKey)
 
-    /** Photos : dépôt et relève des morceaux, puis message chiffré qui porte la clé. */
-    val photos = PhotoPost(db, scope, mesh, ::sendPhoto)
+    /** Photos et vocaux : dépôt et relève des morceaux, puis message chiffré qui porte la clé. */
+    val attachments = AttachmentPost(db, scope, mesh, ::sendAttachment)
 
     val incomingRequests: Flow<List<InRequestEntity>> = pairing.inRequestsFlow()
     val outgoingRequests: Flow<List<OutRequestEntity>> = pairing.outRequestsFlow()
@@ -94,7 +94,7 @@ class PostOffice(
 
     fun start() {
         mesh.inbound = ::onBlob
-        scope.launch { photos.recover() }
+        scope.launch { attachments.recover() }
         scope.launch { nameDefaultContacts() }
         scope.launch {
             combine(pairing.invitesFlow(), pairing.outRequestsFlow(), pairing.peersFlow(), groupDao.activeGroupsFlow()) { inv, out, peers, grps ->
@@ -368,10 +368,10 @@ class PostOffice(
     }
 
     /**
-     * Message d'une photo dont les morceaux sont vérifiés : par Olm au contact, ou par Megolm dans
+     * Message d'une photo ou d'un vocal dont les morceaux sont vérifiés : par Olm au contact, ou par Megolm dans
      * le groupe. Il passe à « envoyé » au départ, comme un texte. Fil de démonstration : local.
      */
-    private suspend fun sendPhoto(threadId: String, messageId: String, m: AppMessage.Photo) = sendAppMessage(threadId, messageId, m)
+    private suspend fun sendAttachment(threadId: String, messageId: String, m: AppMessage) = sendAppMessage(threadId, messageId, m)
 
     /** Supprime pour tout le monde l'un de MES messages (les autres ne peuvent être supprimés que chez moi). */
     suspend fun deleteForEveryone(threadId: String, messageId: String) {
@@ -541,7 +541,10 @@ class PostOffice(
             }
             is AppMessage.Delete -> Deletions.apply(db, peer.threadId, "peer", m.ids.map { it.hex() }, System.currentTimeMillis())
             is AppMessage.Capture -> Deletions.storeCapture(db, peer.threadId, "peer", m, System.currentTimeMillis(), threads.ephemeralSeconds(peer.threadId) ?: 0L)
-            is AppMessage.Photo -> if (photos.receive(peer.threadId, "peer", m)) {
+            is AppMessage.Photo -> if (attachments.receive(peer.threadId, "peer", m)) {
+                queue(peer.boxOut, seal(peer, AppMessage.Receipt(listOf(m.id))), null)
+            }
+            is AppMessage.Voice -> if (attachments.receive(peer.threadId, "peer", m)) {
                 queue(peer.boxOut, seal(peer, AppMessage.Receipt(listOf(m.id))), null)
             }
             is AppMessage.Receipt -> m.ids.forEach { messages.raiseStatus(it.hex(), MessageStatus.DELIVERED.code) }

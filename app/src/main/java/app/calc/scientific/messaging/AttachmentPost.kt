@@ -12,6 +12,7 @@ import app.calc.scientific.data.ATT_UPLOADING
 import app.calc.scientific.data.ATT_UPLOAD_FAILED
 import app.calc.scientific.data.AppDatabase
 import app.calc.scientific.data.AttachmentEntity
+import app.calc.scientific.data.KIND_VOICE
 import app.calc.scientific.data.MessageEntity
 import app.calc.scientific.data.SENDER_ME
 import app.calc.scientific.e2e.AppMessage
@@ -35,22 +36,29 @@ import org.corekit.attachmentSeal
 import org.corekit.epochOf
 
 /**
- * Photos (note 2026-12-04-envoi-photos-design.md).
+ * Pièces jointes : photos (note 2026-12-04-envoi-photos-design.md) et messages vocaux
+ * (note 2026-12-05-voix-transformee-design.md), par le même transport.
  *
- * - **Envoi** : scelle le JPEG en morceaux (clé et boîte éphémère neuves), les dépose, vérifie par
+ * - **Envoi** : scelle les octets en morceaux (clé et boîte éphémère neuves), les dépose, vérifie par
  *   une relève qu'ils sont tous là (redépose ceux qui manquent, deux fois au plus), puis seulement
  *   envoie le message qui porte la clé ([sendMessage]).
- * - **Réception** : le message crée une photo « à télécharger » ; [download] la relève, l'ouvre
+ * - **Réception** : le message crée une pièce jointe « à télécharger » ; [download] la relève, l'ouvre
  *   (tout morceau modifié la fait refuser) et la range dans la base chiffrée.
  */
-class PhotoPost(
+class AttachmentPost(
     private val db: AppDatabase,
     private val scope: CoroutineScope,
     private val transport: LargeTransport,
-    private val sendMessage: suspend (threadId: String, messageId: String, m: AppMessage.Photo) -> Unit,
+    private val sendMessage: suspend (threadId: String, messageId: String, m: AppMessage) -> Unit,
     private val clock: () -> Long = System::currentTimeMillis
 ) {
     data class Progress(val done: Int, val total: Int)
+
+    /** Ce que décrit la pièce jointe, en plus de ses octets. */
+    sealed class Media {
+        class Photo(val width: Int, val height: Int) : Media()
+        class Voice(val durationMs: Int, val waveform: ByteArray) : Media()
+    }
 
     private val attachments = db.attachmentDao()
     private val messages = db.messageDao()
@@ -58,33 +66,48 @@ class PhotoPost(
     private val active = HashSet<String>()
 
     private val _progress = MutableStateFlow<Map<String, Progress>>(emptyMap())
-    /** Morceaux réunis par photo en cours d'envoi ou de téléchargement. */
+    /** Morceaux réunis par pièce jointe en cours d'envoi ou de téléchargement. */
     val progress: StateFlow<Map<String, Progress>> = _progress
 
-    /** Range la photo à envoyer avec son message, puis lance le dépôt. Rend l'id du message et le travail. */
-    suspend fun send(threadId: String, jpeg: ByteArray, width: Int, height: Int): Pair<String, Job> {
-        val bucket = AppMessage.Photo.bucketFor(jpeg.size) ?: throw IllegalArgumentException("photo trop lourde")
+    /** Range la pièce jointe à envoyer avec son message, puis lance le dépôt. Rend l'id du message et le travail. */
+    suspend fun send(threadId: String, data: ByteArray, media: Media): Pair<String, Job> {
+        val bucket = AppMessage.Photo.bucketFor(data.size) ?: throw IllegalArgumentException("pièce jointe trop lourde")
         val id = AppMessage.newId().hex()
         val now = clock()
         val ttl = threads.ephemeralSeconds(threadId) ?: 0L
+        // Boîte et clé définitives tirées au dépôt (chaque essai a les siennes).
+        val row = when (media) {
+            is Media.Photo -> AttachmentEntity(id, threadId, ByteArray(32), 0, ByteArray(32), bucket, data.size, media.width, media.height, ATT_UPLOADING, data, now)
+            is Media.Voice -> {
+                require(media.waveform.size == AppMessage.Voice.BARS && media.durationMs in 1..AppMessage.Voice.MAX_MS)
+                AttachmentEntity(id, threadId, ByteArray(32), 0, ByteArray(32), bucket, data.size, 0, 0, ATT_UPLOADING, data, now, KIND_VOICE, media.durationMs, media.waveform)
+            }
+        }
+        val body = if (media is Media.Voice) BODY_VOICE else BODY_PHOTO
         db.withTransaction {
-            messages.insert(MessageEntity(id, threadId, SENDER_ME, BODY, now, MessageStatus.SENDING.code, if (ttl > 0) now + ttl * 1000 else null))
-            // Boîte et clé définitives tirées au dépôt (chaque essai a les siennes).
-            attachments.insert(AttachmentEntity(id, threadId, ByteArray(32), 0, ByteArray(32), bucket, jpeg.size, width, height, ATT_UPLOADING, jpeg, now))
+            messages.insert(MessageEntity(id, threadId, SENDER_ME, body, now, MessageStatus.SENDING.code, if (ttl > 0) now + ttl * 1000 else null))
+            attachments.insert(row)
         }
         return id to scope.launch { upload(id) }
     }
 
-    /** Nouvel essai d'une photo dont l'envoi a échoué. */
+    /** Nouvel essai d'une pièce jointe dont l'envoi a échoué. */
     fun retry(messageId: String): Job = scope.launch {
         val a = attachments.get(messageId) ?: return@launch
         if (a.state == ATT_UPLOAD_FAILED) upload(messageId)
     }
 
-    /** Photo annoncée par un contact ou un membre : à appeler dans la transaction du message reçu. */
-    suspend fun receive(threadId: String, sender: String, m: AppMessage.Photo): Boolean = store(db, threadId, sender, m, clock())
+    /**
+     * Photo ou vocal annoncé par un contact ou un membre : à appeler dans la transaction du
+     * message reçu. False si déjà reçu, supprimé, ou si ce n'est pas une pièce jointe.
+     */
+    suspend fun receive(threadId: String, sender: String, m: AppMessage): Boolean = when (m) {
+        is AppMessage.Photo -> store(db, threadId, sender, m, clock())
+        is AppMessage.Voice -> store(db, threadId, sender, m, clock())
+        else -> false
+    }
 
-    /** Télécharge une photo reçue (à la demande). */
+    /** Télécharge une pièce jointe reçue (à la demande). */
     fun download(messageId: String): Job = scope.launch {
         val a = attachments.get(messageId) ?: return@launch
         if (a.state != ATT_REMOTE && a.state != ATT_DOWNLOAD_FAILED) return@launch
@@ -95,7 +118,7 @@ class PhotoPost(
             val c = ChunkCollector(total, ::indexOf)
             progress(messageId, 0, total)
             val data = if (transport.fetchLarge(a.secret, a.epoch, c) { progress(messageId, it, total) }) {
-                runCatching { attachmentOpen(a.key, c.chunks()) }.onFailure { Log.d(TAG, "photo refusée : ${it.message}") }.getOrNull()
+                runCatching { attachmentOpen(a.key, c.chunks()) }.onFailure { Log.d(TAG, "pièce jointe refusée : ${it.message}") }.getOrNull()
             } else null
             if (data != null && data.size == a.length) attachments.setData(messageId, data, ATT_READY, clock())
             else attachments.setState(messageId, ATT_DOWNLOAD_FAILED, clock())
@@ -109,7 +132,7 @@ class PhotoPost(
         }
     }
 
-    /** Session précédente coupée en plein transfert : ces photos passent en échec, à relancer d'un appui. */
+    /** Session précédente coupée en plein transfert : ces pièces jointes passent en échec, à relancer d'un appui. */
     suspend fun recover() {
         attachments.inState(ATT_UPLOADING).forEach { attachments.setState(it.messageId, ATT_UPLOAD_FAILED, clock()) }
         attachments.inState(ATT_DOWNLOADING).forEach { attachments.setState(it.messageId, ATT_DOWNLOAD_FAILED, clock()) }
@@ -141,7 +164,12 @@ class PhotoPost(
             val msg = messages.get(id) ?: return
             val ttl = msg.expiresAt?.let { (it - msg.time) / 1000 } ?: 0L
             attachments.setState(id, ATT_SENT, clock())
-            sendMessage(a.threadId, id, AppMessage.Photo(id.unhex(), msg.time, ttl, secret, epoch, sealed.key, bucket, data.size, a.width, a.height))
+            val m = if (a.kind == KIND_VOICE) {
+                AppMessage.Voice(id.unhex(), msg.time, ttl, secret, epoch, sealed.key, bucket, data.size, a.durationMs, a.waveform ?: ByteArray(AppMessage.Voice.BARS))
+            } else {
+                AppMessage.Photo(id.unhex(), msg.time, ttl, secret, epoch, sealed.key, bucket, data.size, a.width, a.height)
+            }
+            sendMessage(a.threadId, id, m)
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
@@ -164,21 +192,36 @@ class PhotoPost(
     }
 
     companion object {
-        private const val TAG = "calc.photo"
+        private const val TAG = "calc.attach"
         /** Texte du message : aperçu dans la liste des conversations. */
-        const val BODY = "Photo"
+        const val BODY_PHOTO = "Photo"
+        const val BODY_VOICE = "Message vocal"
         /** Redépôts des morceaux manquants avant d'abandonner. */
         const val MAX_REPUTS = 2
 
-        /** Range une photo annoncée (message et ligne « à télécharger ») ; false si déjà reçue. */
-        suspend fun store(db: AppDatabase, threadId: String, sender: String, m: AppMessage.Photo, now: Long): Boolean {
-            if (Deletions.tombstoned(db, threadId, sender, m.id.hex())) return false
+        /** Range une photo annoncée (message et ligne « à télécharger ») ; false si déjà reçue ou supprimée. */
+        suspend fun store(db: AppDatabase, threadId: String, sender: String, m: AppMessage.Photo, now: Long): Boolean =
+            store(db, threadId, sender, m.id, m.sentAt, m.ttlSeconds, BODY_PHOTO, now) { id ->
+                AttachmentEntity(id, threadId, m.secret, m.epoch, m.key, m.bucket, m.length, m.width, m.height, ATT_REMOTE, null, now)
+            }
+
+        /** Range un vocal annoncé ; false si déjà reçu ou supprimé. */
+        suspend fun store(db: AppDatabase, threadId: String, sender: String, m: AppMessage.Voice, now: Long): Boolean =
+            store(db, threadId, sender, m.id, m.sentAt, m.ttlSeconds, BODY_VOICE, now) { id ->
+                AttachmentEntity(id, threadId, m.secret, m.epoch, m.key, m.bucket, m.length, 0, 0, ATT_REMOTE, null, now, KIND_VOICE, m.durationMs, m.waveform)
+            }
+
+        private suspend fun store(
+            db: AppDatabase, threadId: String, sender: String, rawId: ByteArray, sentAt: Long, ttlSeconds: Long, body: String, now: Long,
+            attachment: (String) -> AttachmentEntity
+        ): Boolean {
+            if (Deletions.tombstoned(db, threadId, sender, rawId.hex())) return false
             val row = MessageEntity(
-                m.id.hex(), threadId, sender, BODY, minOf(m.sentAt, now), MessageStatus.DELIVERED.code,
-                if (m.ttlSeconds > 0) now + m.ttlSeconds * 1000 else null
+                rawId.hex(), threadId, sender, body, minOf(sentAt, now), MessageStatus.DELIVERED.code,
+                if (ttlSeconds > 0) now + ttlSeconds * 1000 else null
             )
             if (db.messageDao().insertIfAbsent(row) == -1L) return false
-            db.attachmentDao().insert(AttachmentEntity(row.id, threadId, m.secret, m.epoch, m.key, m.bucket, m.length, m.width, m.height, ATT_REMOTE, null, now))
+            db.attachmentDao().insert(attachment(row.id))
             return true
         }
 

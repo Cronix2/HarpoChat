@@ -74,7 +74,7 @@ fun ChatRoute(
     val summaries by remember { repo.summaries() }.collectAsStateWithLifecycle(initialValue = emptyList())
     // Photos du fil (sans leurs JPEG) et progression des transferts en cours.
     val photoRows by remember(threadId) { session.db.attachmentDao().metaForThreadFlow(threadId) }.collectAsStateWithLifecycle(initialValue = emptyList())
-    val transfers by post.photos.progress.collectAsStateWithLifecycle()
+    val transfers by post.attachments.progress.collectAsStateWithLifecycle()
     val photos = remember(photoRows, transfers) { photoRows.associate { it.messageId to it.toUi(transfers[it.messageId]) } }
 
     var renaming by remember { mutableStateOf(false) }
@@ -133,8 +133,8 @@ fun ChatRoute(
         photoOf = { photos[it] },
         onPhotoAction = { id ->
             when (photos[id]?.state) {
-                PhotoState.REMOTE, PhotoState.DOWNLOAD_FAILED -> post.photos.download(id)
-                PhotoState.SEND_FAILED -> post.photos.retry(id)
+                PhotoState.REMOTE, PhotoState.DOWNLOAD_FAILED -> post.attachments.download(id)
+                PhotoState.SEND_FAILED -> post.attachments.retry(id)
                 else -> Unit
             }
         },
@@ -216,7 +216,7 @@ private fun InviteCard(inv: GroupInviteEntity, session: Session, onOpenThread: (
 }
 
 /** État d'une photo pour la bulle. */
-private fun AttachmentMeta.toUi(p: PhotoPost.Progress?): PhotoUi = PhotoUi(
+private fun AttachmentMeta.toUi(p: AttachmentPost.Progress?): PhotoUi = PhotoUi(
     state = when (state) {
         ATT_UPLOADING -> PhotoState.SENDING
         ATT_UPLOAD_FAILED -> PhotoState.SEND_FAILED

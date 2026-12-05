@@ -34,6 +34,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import app.calc.scientific.messaging.AddContactScreen
+import app.calc.scientific.messaging.AttachmentPost
 import app.calc.scientific.messaging.ChatRoute
 import app.calc.scientific.messaging.ConversationsScreen
 import app.calc.scientific.messaging.GroupInfoScreen
@@ -149,7 +150,7 @@ fun PrivateNavHost(session: Session, appLock: AppLock) {
                     // Gravure et envoi dans la portée de session : ils survivent à la navigation, pas au verrouillage.
                     if (threadId != null) session.scope.launch {
                         val jpeg = withContext(Dispatchers.Default) { MaskBaker.render(bitmap, masks) }
-                        runCatching { session.post.photos.send(threadId, jpeg, bitmap.width, bitmap.height) }
+                        runCatching { session.post.attachments.send(threadId, jpeg, AttachmentPost.Media.Photo(bitmap.width, bitmap.height)) }
                     }
                     leave()
                 }
