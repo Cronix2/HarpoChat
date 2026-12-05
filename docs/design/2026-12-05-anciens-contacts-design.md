@@ -36,3 +36,13 @@
   - ses clés (ligne `peers`) et la conversation.
   - Elle est réservée aux anciens contacts : un contact Olm est refusé (sa suppression soulèverait d'autres questions, groupes et cliquet en cours).
 - **Après un nouvel ajout**, la nouvelle conversation est distincte ; l'ancienne reste archivée jusqu'à sa suppression.
+
+## Vérification
+
+- **Tests sur appareil** (`LegacyContactsTest`) : mention dans la liste et dans la conversation ; suppression complète d'un ancien contact sans toucher un contact Olm ; refus pour un contact Olm et pour un fil sans contact.
+- **Essai réel** (2026-12-05) sur l'app release, qui gardait un contact du 28 novembre :
+  - la liste affiche « Ancien chiffrement » ;
+  - la conversation reste lisible, avec le bandeau et « Conversation archivée » à la place de la saisie ;
+  - « Supprimer » demande confirmation (annulée pour garder les données de test) ;
+  - « Ajouter à nouveau » ouvre l'écran d'ajout ; la fiche ne propose plus la vérification.
+- **Au passage** : dans une conversation archivée, une capture d'écran n'est plus signalée (le signalement ne pourrait pas partir) et « Supprimer pour tout le monde » disparaît.
