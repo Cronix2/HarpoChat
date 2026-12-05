@@ -107,6 +107,34 @@ sealed class AppMessage {
         }
     }
 
+    /**
+     * Vidéo anonymisée (note 2026-12-05-video-anonymisee-design.md) : mêmes champs de transport
+     * qu'une photo, avec en plus le palier de 4 Mio, sa durée et ses dimensions.
+     */
+    class Video(
+        val id: ByteArray,
+        val sentAt: Long,
+        val ttlSeconds: Long,
+        val secret: ByteArray,
+        val epoch: Long,
+        val key: ByteArray,
+        val bucket: Int,
+        val length: Int,
+        val durationMs: Int,
+        val width: Int,
+        val height: Int
+    ) : AppMessage() {
+        companion object {
+            const val MAX_MS = 30_000
+            const val BUCKET_4M = 2
+            /** Capacité de chaque palier admis pour une vidéo : 256 Kio, 1 Mio, 4 Mio. */
+            val CAPACITY = intArrayOf(256 * 1024, 1024 * 1024, 4 * 1024 * 1024)
+
+            /** Plus petit palier qui contient [length] octets, ou null au-delà de 4 Mio. */
+            fun bucketFor(length: Int): Int? = CAPACITY.indexOfFirst { length <= it }.takeIf { it >= 0 }
+        }
+    }
+
     companion object {
         private const val VERSION: Byte = 1
         private const val TEXT: Byte = 1
@@ -121,8 +149,10 @@ sealed class AppMessage {
         private const val DELETE: Byte = 10
         private const val CAPTURE: Byte = 11
         private const val VOICE: Byte = 12
+        private const val VIDEO: Byte = 13
         private const val PHOTO_SIZE = 2 + 16 + 8 + 4 + 32 + 4 + 32 + 1 + 4 + 2 + 2
         private const val VOICE_SIZE = 2 + 16 + 8 + 4 + 32 + 4 + 32 + 1 + 4 + 4 + Voice.BARS
+        private const val VIDEO_SIZE = 2 + 16 + 8 + 4 + 32 + 4 + 32 + 1 + 4 + 4 + 2 + 2
         const val GROUP_ID_BYTES = 16
         const val GROUP_NAME_MAX_BYTES = 48
         const val GROUP_MAX_MEMBERS = 30
@@ -196,6 +226,14 @@ sealed class AppMessage {
                 ByteBuffer.allocate(VOICE_SIZE).put(VERSION).put(VOICE).put(m.id).putLong(m.sentAt).putInt(m.ttlSeconds.toInt())
                     .put(m.secret).putInt(m.epoch.toInt()).put(m.key).put(m.bucket.toByte()).putInt(m.length)
                     .putInt(m.durationMs).put(m.waveform).array()
+            }
+            is Video -> {
+                require(m.id.size == ID_BYTES && m.secret.size == KEY_BYTES && m.key.size == KEY_BYTES)
+                require(m.bucket in 0..255 && m.length >= 0 && m.durationMs >= 0)
+                require(m.width in 0..0xffff && m.height in 0..0xffff)
+                ByteBuffer.allocate(VIDEO_SIZE).put(VERSION).put(VIDEO).put(m.id).putLong(m.sentAt).putInt(m.ttlSeconds.toInt())
+                    .put(m.secret).putInt(m.epoch.toInt()).put(m.key).put(m.bucket.toByte()).putInt(m.length)
+                    .putInt(m.durationMs).putShort(m.width.toShort()).putShort(m.height.toShort()).array()
             }
         }
 
@@ -283,6 +321,22 @@ sealed class AppMessage {
                     if (bucket !in Photo.CAPACITY.indices || length !in 1..Photo.CAPACITY[bucket]) return null
                     if (ms !in 1..Voice.MAX_MS) return null
                     Voice(id, sentAt, ttl, secret, epoch, key, bucket, length, ms, waveform)
+                }
+                VIDEO -> {
+                    val id = bytes(buf, ID_BYTES)
+                    val sentAt = buf.long
+                    val ttl = buf.int.toLong() and 0xffffffffL
+                    val secret = bytes(buf, KEY_BYTES)
+                    val epoch = buf.int.toLong() and 0xffffffffL
+                    val key = bytes(buf, KEY_BYTES)
+                    val bucket = buf.get().toInt() and 0xff
+                    val length = buf.int
+                    val ms = buf.int
+                    val w = buf.short.toInt() and 0xffff
+                    val h = buf.short.toInt() and 0xffff
+                    if (bucket !in Video.CAPACITY.indices || length !in 1..Video.CAPACITY[bucket]) return null
+                    if (ms !in 1..Video.MAX_MS) return null
+                    Video(id, sentAt, ttl, secret, epoch, key, bucket, length, ms, w, h)
                 }
                 else -> null
             }
