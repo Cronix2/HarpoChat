@@ -14,6 +14,7 @@ interface ThreadDao {
         """
         SELECT t.id, t.title, t.createdAt, t.verified, t.ephemeralSeconds, t.kind,
             (SELECT COUNT(*) FROM group_members g WHERE g.groupId = t.id AND g.`left` = 0) AS memberCount,
+            EXISTS(SELECT 1 FROM peers p WHERE p.threadId = t.id AND p.peerIdentity IS NULL) AS legacy,
             (SELECT m.body   FROM messages m WHERE m.threadId = t.id ORDER BY m.time DESC LIMIT 1) AS lastBody,
             (SELECT m.time   FROM messages m WHERE m.threadId = t.id ORDER BY m.time DESC LIMIT 1) AS lastTime,
             (SELECT m.sender FROM messages m WHERE m.threadId = t.id ORDER BY m.time DESC LIMIT 1) AS lastSender,
@@ -45,6 +46,13 @@ interface ThreadDao {
     @Query("SELECT ephemeralSeconds FROM threads WHERE id = :id")
     suspend fun ephemeralSeconds(id: String): Long?
 
+    /** Contact appairé avant Olm (ancien chiffrement) : conversation archivée. */
+    @Query("SELECT EXISTS(SELECT 1 FROM peers WHERE threadId = :id AND peerIdentity IS NULL)")
+    fun legacyFlow(id: String): Flow<Boolean>
+
+    @Query("DELETE FROM threads WHERE id = :id")
+    suspend fun delete(id: String)
+
     @Query("SELECT * FROM threads WHERE id = :id")
     suspend fun thread(id: String): ThreadEntity?
 
@@ -67,6 +75,9 @@ interface MessageDao {
     /** Suppression demandée par l'auteur : seulement ses propres messages, dans ce fil. */
     @Query("DELETE FROM messages WHERE threadId = :threadId AND sender = :sender AND id IN (:ids)")
     suspend fun deleteFrom(threadId: String, sender: String, ids: List<String>): Int
+
+    @Query("DELETE FROM messages WHERE threadId = :threadId")
+    suspend fun deleteThread(threadId: String)
 
     @Query("DELETE FROM messages WHERE id = :id")
     suspend fun delete(id: String)
@@ -125,6 +136,7 @@ interface PairingDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertPeer(p: PeerEntity)
     @Query("SELECT * FROM peers") fun peersFlow(): Flow<List<PeerEntity>>
     @Query("SELECT * FROM peers WHERE threadId = :threadId") suspend fun peer(threadId: String): PeerEntity?
+    @Query("DELETE FROM peers WHERE threadId = :threadId") suspend fun deletePeer(threadId: String)
     /** Contacts chiffrés par Olm, du plus récent au plus ancien (codes de reconnaissance de groupe). */
     @Query("SELECT * FROM peers WHERE peerIdentity IS NOT NULL ORDER BY createdAt DESC") suspend fun olmPeers(): List<PeerEntity>
     @Query("UPDATE peers SET olmSession = :pickle WHERE threadId = :threadId") suspend fun saveSession(threadId: String, pickle: ByteArray)
@@ -150,6 +162,7 @@ interface OutboxDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(o: OutboxEntity)
     @Query("SELECT * FROM outbox ORDER BY createdAt") fun flow(): Flow<List<OutboxEntity>>
     @Query("DELETE FROM outbox WHERE id = :id") suspend fun delete(id: String)
+    @Query("DELETE FROM outbox WHERE box = :box") suspend fun deleteForBox(box: ByteArray)
     @Query("DELETE FROM outbox WHERE messageId = :messageId") suspend fun deleteForMessage(messageId: String)
     @Query("SELECT * FROM outbox") suspend fun all(): List<OutboxEntity>
 }
@@ -182,6 +195,8 @@ interface GroupDao {
     suspend fun outgoingInvites(groupId: String): List<GroupInviteEntity>
     @Query("DELETE FROM group_invites WHERE groupId = :groupId AND threadId = :threadId") suspend fun deleteInvite(groupId: String, threadId: String)
     @Query("DELETE FROM group_invites WHERE groupId = :groupId") suspend fun deleteInvitesOf(groupId: String)
+    @Query("DELETE FROM group_invites WHERE threadId = :threadId") suspend fun deleteInvitesWith(threadId: String)
+    @Query("UPDATE group_members SET contactThreadId = NULL WHERE contactThreadId = :threadId") suspend fun forgetContact(threadId: String)
 
     /** Sessions entrantes d'un membre, de la plus récente à la plus ancienne. */
     @Query("SELECT * FROM group_sessions WHERE groupId = :groupId AND rank = :rank ORDER BY at DESC")

@@ -77,11 +77,6 @@ class PairingTest {
         assertEquals(1, type)
         assertArrayEquals(body, got)
         assertNull(Envelope.open(a.keyIn, blob))
-        // Une enveloppe n'est pas un message de l'ancien chiffrement, et inversement.
-        assertNull(PairCipher(b.keyOut, b.keyIn).open(blob))
-        val legacy = PairCipher(a.keyOut, a.keyIn).seal(AppMessage.Text(AppMessage.newId(), 0, 0, "x"))
-        assertNull(Envelope.open(b.keyIn, legacy))
-        assertEquals("x", (PairCipher(b.keyOut, b.keyIn).open(legacy) as AppMessage.Text).body)
     }
 
     @Test fun `une enveloppe modifiée est rejetée`() {

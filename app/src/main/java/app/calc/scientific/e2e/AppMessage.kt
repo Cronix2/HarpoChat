@@ -334,18 +334,3 @@ object Envelope {
         return (p[0].toInt() and 0xff) to p.copyOfRange(1, p.size)
     }
 }
-
-/**
- * Ancien chiffrement des contacts appairés avant l'arrivée d'Olm : AES-256-GCM avec une clé par
- * sens, sans confidentialité persistante. Gardé seulement pour ces contacts-là ; un nouvel
- * appairage utilise toujours Olm.
- */
-class PairCipher(private val keyOut: ByteArray, private val keyIn: ByteArray) {
-    fun seal(m: AppMessage): ByteArray = Crypto.seal(keyOut, Crypto.pad(AppMessage.encode(m)), AAD)
-    fun open(blob: ByteArray): AppMessage? =
-        Crypto.open(keyIn, blob, AAD)?.let(Crypto::unpad)?.let(AppMessage::decode)
-
-    private companion object {
-        val AAD = "calc-msg-v1".toByteArray()
-    }
-}
