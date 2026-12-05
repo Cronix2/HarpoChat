@@ -23,6 +23,8 @@ import java.io.File
 import android.graphics.Bitmap
 import app.calc.scientific.media.FaceDetector
 import app.calc.scientific.media.PhotoDraft
+import app.calc.scientific.media.Face
+import app.calc.scientific.media.video.VideoDraft
 
 /** Une session déverrouillée : la base ouverte et ce qui en dépend. Fermée au verrouillage. */
 class Session internal constructor(
@@ -53,8 +55,15 @@ class Session internal constructor(
     /** Photo en cours de préparation : en mémoire seulement, vidée au verrouillage. */
     val photo = PhotoDraft<Bitmap>(scope) { detector.value.detect(it) }
 
+    /** Vidéo en attente de traitement : en mémoire seulement, vidée au verrouillage. */
+    val video = VideoDraft()
+
+    /** Détection des visages d'une vidéo : seuil abaissé, mieux vaut un masque de trop qu'un visage visible. */
+    val videoFaces: (Bitmap) -> List<Face> = { detector.value.detect(it, VIDEO_THRESHOLD) }
+
     internal fun close() {
         photo.clear()
+        video.clear()
         // Une détection en cours garde le détecteur jusqu'à sa fin : fermeture hors du fil de l'interface.
         if (detector.isInitialized()) Thread({ detector.value.close() }, "detector-close").start()
         mesh.stop()
@@ -66,6 +75,7 @@ class Session internal constructor(
 
     private companion object {
         val OLM_SALT = "calc-olm-v1".toByteArray()
+        const val VIDEO_THRESHOLD = 0.4f
     }
 }
 
