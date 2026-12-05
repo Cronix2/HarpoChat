@@ -43,6 +43,7 @@ import app.calc.scientific.ui.PrimaryButton
 import app.calc.scientific.ui.SecondaryButton
 import app.calc.scientific.ui.theme.LineIcons
 import app.calc.scientific.ui.theme.Palette
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import app.calc.scientific.data.ATT_DOWNLOADING
 import app.calc.scientific.data.ATT_DOWNLOAD_FAILED
@@ -283,15 +284,22 @@ private fun ContactSheet(current: String, verified: Boolean, onDismiss: () -> Un
 @Composable
 private fun InviteCard(inv: GroupInviteEntity, session: Session, onOpenThread: (String) -> Unit) {
     val ui = rememberCoroutineScope()
+    var error by remember { mutableStateOf<String?>(null) }
     MintPanel {
         Text("Invitation au groupe ${inv.name}", style = MaterialTheme.typography.bodyLarge)
         Text(if (inv.memberCount > 1) "${inv.memberCount} membres" else "1 membre", style = MaterialTheme.typography.bodySmall, color = Palette.Muted)
+        error?.let { Notice(it) }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            SecondaryButton("Refuser", { session.scope.launch { session.post.declineGroup(inv.groupId, inv.threadId) } }, Modifier.weight(1f))
+            SecondaryButton("Refuser", {
+                error = null
+                val job = session.scope.async { actionError { session.post.declineGroup(inv.groupId, inv.threadId) } }
+                ui.launch { error = job.await() }
+            }, Modifier.weight(1f))
             PrimaryButton("Rejoindre", {
+                error = null
                 // Acceptation dans la portée de session (elle survit à la navigation), puis ouverture du groupe.
-                val job = session.scope.launch { session.post.acceptGroup(inv.groupId, inv.threadId) }
-                ui.launch { job.join(); onOpenThread(inv.groupId) }
+                val job = session.scope.async { actionError { session.post.acceptGroup(inv.groupId, inv.threadId) } }
+                ui.launch { error = job.await(); if (error == null) onOpenThread(inv.groupId) }
             }, Modifier.weight(1f))
         }
     }

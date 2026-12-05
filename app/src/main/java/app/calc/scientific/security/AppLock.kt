@@ -10,6 +10,8 @@ import app.calc.scientific.e2e.Crypto
 import app.calc.scientific.messaging.PostOffice
 import app.calc.scientific.net.MeshClient
 import kotlinx.coroutines.CoroutineScope
+import android.util.Log
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -25,6 +27,12 @@ import app.calc.scientific.media.FaceDetector
 import app.calc.scientific.media.PhotoDraft
 import app.calc.scientific.media.Face
 import app.calc.scientific.media.video.VideoDraft
+
+/**
+ * Erreur non rattrapée d'une tâche de session (envoi, relève, action de groupe) : journalisée et
+ * ignorée. Sans ce garde-fou, une session fermée au verrouillage en pleine tâche ferait planter l'app.
+ */
+private val SESSION_ERRORS = CoroutineExceptionHandler { _, t -> Log.w("calc.session", "tâche de session : ${t.message}") }
 
 /** Une session déverrouillée : la base ouverte et ce qui en dépend. Fermée au verrouillage. */
 class Session internal constructor(
@@ -133,7 +141,7 @@ class AppLock(
                     AppDatabase.open(context, r.dbKey).also { it.openHelper.writableDatabase }
                 }
                 _state.value = LockState.Unlocked(
-                    Session(context, db, r.dbKey, CoroutineScope(SupervisorJob() + Dispatchers.IO), dropBox)
+                    Session(context, db, r.dbKey, CoroutineScope(SupervisorJob() + Dispatchers.IO + SESSION_ERRORS), dropBox)
                 )
                 ResultService.clearResult(context)
                 AttemptOutcome.UNLOCKED

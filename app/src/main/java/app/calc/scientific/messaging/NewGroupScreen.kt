@@ -62,6 +62,7 @@ fun NewGroupScreen(session: Session, groupId: String?, onBack: () -> Unit, onDon
     var name by rememberSaveable { mutableStateOf("") }
     val picked = remember { mutableStateListOf<String>() }
     val ui = rememberCoroutineScope()
+    var error by remember { mutableStateOf<String?>(null) }
 
     val active = members.filter { !it.left }
     val excluded = active.mapNotNull { it.contactThreadId }.toSet() + pending.map { it.threadId }
@@ -109,15 +110,20 @@ fun NewGroupScreen(session: Session, groupId: String?, onBack: () -> Unit, onDon
                 ContactPick(t.title, on, enabled = on || picked.size < room) { if (on) picked.remove(t.id) else picked.add(t.id) }
             }
             if (room <= 0) Text("Le groupe est complet (30 membres).", style = MaterialTheme.typography.bodySmall, color = Palette.Amber)
+            error?.let { Notice(it) }
         }
         PrimaryButton(
             text = if (creating) "Créer le groupe" else "Inviter",
             enabled = picked.isNotEmpty() && (!creating || name.isNotBlank()),
             onClick = {
                 val chosen = picked.toList()
+                error = null
                 ui.launch {
-                    if (creating) onDone(post.createGroup(name, chosen))
-                    else { post.inviteToGroup(groupId!!, chosen); onDone(groupId) }
+                    var done: String? = null
+                    error = actionError {
+                        done = if (creating) post.createGroup(name, chosen) else groupId!!.also { post.inviteToGroup(it, chosen) }
+                    }
+                    done?.let(onDone)
                 }
             },
             modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(20.dp)

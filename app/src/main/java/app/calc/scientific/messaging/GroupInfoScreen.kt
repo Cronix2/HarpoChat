@@ -86,7 +86,13 @@ fun GroupInfoScreen(session: Session, groupId: String, onBack: () -> Unit, onInv
     var confirmDissolve by remember { mutableStateOf(false) }
     var confirmLeave by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
+    // Dernière action qui n'a pas abouti : affichée dans la page.
+    var error by remember { mutableStateOf<String?>(null) }
     val ui = rememberCoroutineScope()
+    fun act(then: () -> Unit = {}, block: suspend () -> Unit) {
+        error = null
+        ui.launch { error = actionError(block); if (error == null) then() }
+    }
 
     val g = group ?: return Column(Modifier.fillMaxSize().background(Palette.Ink)) { ScreenHeader("Groupe", onBack) }
     val active = members.filter { !it.left }
@@ -101,6 +107,7 @@ fun GroupInfoScreen(session: Session, groupId: String, onBack: () -> Unit, onInv
                 .padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            error?.let { Notice(it) }
             GroupLabel(if (active.size > 1) "${active.size} membres" else "1 membre")
             active.forEach { m ->
                 val name = names[m.rank].orEmpty()
@@ -124,7 +131,7 @@ fun GroupInfoScreen(session: Session, groupId: String, onBack: () -> Unit, onInv
                         SecondaryButton("Annuler", { confirmLeave = false }, Modifier.weight(1f))
                         SecondaryButton("Quitter", {
                             confirmLeave = false
-                            ui.launch { post.leaveGroup(groupId); onDissolved() }
+                            act(onDissolved) { post.leaveGroup(groupId) }
                         }, Modifier.weight(1f), danger = true)
                     }
                 }
@@ -140,7 +147,7 @@ fun GroupInfoScreen(session: Session, groupId: String, onBack: () -> Unit, onInv
                         SecondaryButton("Annuler", { confirmDissolve = false }, Modifier.weight(1f))
                         SecondaryButton("Dissoudre", {
                             confirmDissolve = false
-                            ui.launch { post.dissolveGroup(groupId); onDissolved() }
+                            act(onDissolved) { post.dissolveGroup(groupId) }
                         }, Modifier.weight(1f), danger = true)
                     }
                 }
@@ -150,7 +157,7 @@ fun GroupInfoScreen(session: Session, groupId: String, onBack: () -> Unit, onInv
 
     if (renaming) {
         ModalBottomSheet(onDismissRequest = { renaming = false }, containerColor = Palette.Sheet) {
-            RenameGroupSheet(thread?.title.orEmpty()) { n -> renaming = false; ui.launch { post.renameGroup(groupId, n) } }
+            RenameGroupSheet(thread?.title.orEmpty()) { n -> renaming = false; act { post.renameGroup(groupId, n) } }
         }
     }
 
@@ -160,8 +167,8 @@ fun GroupInfoScreen(session: Session, groupId: String, onBack: () -> Unit, onInv
                 current = names[m.rank].orEmpty(),
                 localName = m.localName,
                 canRemove = admin && m.rank != 0,
-                onRename = { n -> selected = null; ui.launch { post.renameMember(groupId, m.rank, n) } },
-                onRemove = { selected = null; ui.launch { post.removeFromGroup(groupId, m.rank) } }
+                onRename = { n -> selected = null; act { post.renameMember(groupId, m.rank, n) } },
+                onRemove = { selected = null; act { post.removeFromGroup(groupId, m.rank) } }
             )
         }
     }
