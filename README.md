@@ -83,6 +83,7 @@ The name **HarpoChat** pays homage to **Harpocrates**, the Greco‑Roman god of 
 - **Background reception** – optional disguised foreground service; messages wait in a sealed drop box until you unlock.
 - **Ephemeral messages** – per-conversation lifetime (1 h, 24 h, 7 days); expired messages are securely deleted.
 - **Transformed voice messages** – the voice is resynthesised on the phone before sending: the real pitch is thrown away and replaced by a common artificial one (the intonation is kept, attenuated), the timbre is smoothed and its vocal tract length normalised to a shared reference. The discarded information cannot be recomputed, so the original voice cannot be recovered from the message. The raw recording stays in memory, is never written to storage or replayable, and is wiped as soon as the transformation ends; you preview only the transformed version. Up to 2 minutes, AAC 24 kbit/s, same encrypted transport as photos. Words, accent and turns of phrase remain audible.
+- **Anonymised videos** – up to 30 seconds, from the in-app camera (kept compressed in memory, never written) or from the gallery (read in place). Two passes on the phone: faces are detected about 10 times per second, each mask is held 0.4 s before and after so gaps between detections are filled, then burnt in with random grain while re-encoding at 480p; the voice is resynthesised like voice messages. Everything is re-encoded, so no metadata survives. You preview only the anonymised version. Sent through the same encrypted transport at the 4 MiB tier, paced at 5 chunks per second, with resumable uploads.
 - **Delete for everyone** – long-press one of your messages to remove it on every phone, without a trace (only your own messages; anything can be deleted on your phone only).
 - **Screenshot report** – screenshots and recordings stay blocked, and an attempt is reported to the other side (« Bob a tenté une capture d'écran »), on Android 14+ for screenshots and Android 15+ for recordings.
 - **« Silence » design** – ink black with a single mint accent, embedded fonts, vector icons only, spring-based motion. See [`docs/design/2026-11-27-silence-design.md`](docs/design/2026-11-27-silence-design.md).
@@ -106,7 +107,7 @@ app/src/main/java/app/calc/scientific/   # neutral package name (same as the app
 ├── navigation/            # Private-space navigation graph
 ├── e2e/                   # Pairing protocol, safety code, end-to-end encryption, message format
 ├── net/                   # Mesh link: trust roots, TLS + Noise link, cover traffic, loops
-├── media/                 # Anonymised photos (face detection, masks, editor, in-app camera); voice/: voice resynthesis, AAC, recorder
+├── media/                 # Anonymised photos (face detection, masks, editor, in-app camera); voice/: voice resynthesis, AAC, recorder; video/: two-pass transcoder, masks over time, in-memory MP4, camera, player
 └── ui/                    # Theme, chat components, privacy helpers
 app/src/main/java/org/corekit/          # generated bindings of the shared Rust core (scripts/update-core.sh)
 docs/
@@ -174,11 +175,10 @@ The debug APK will be generated in `app/build/outputs/apk/debug/`.
 
 ## Project Roadmap
 
-Done: calculator façade and codes, consent-only contacts, Olm encryption, multi-hop mesh, background reception, pseudonymous groups (membership, Megolm messages, contact recognition, mentions), anonymised photos (face detection, masks, in-app camera, encrypted chunked transfer, to contacts and groups), transformed voice messages, in-person contact verification, delete for everyone, screenshot report.
+Done: calculator façade and codes, consent-only contacts, Olm encryption, multi-hop mesh, background reception, pseudonymous groups (membership, Megolm messages, contact recognition, mentions), anonymised photos (face detection, masks, in-app camera, encrypted chunked transfer, to contacts and groups), transformed voice messages, anonymised videos, in-person contact verification, delete for everyone, screenshot report.
 
 Next:
 
-- **Anonymised video** – faces and voices masked.
 - **Broadcast lists** – one sender, recipients who do not see each other.
 
 ---

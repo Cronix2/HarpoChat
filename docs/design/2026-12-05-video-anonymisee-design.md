@@ -145,3 +145,24 @@ Tout se fait sur le téléphone, avec les codecs intégrés d'Android.
 
 - Valeurs fines : seuil de détection, fenêtre de 0,4 seconde, marge de 30 %, débit visé. À ajuster sur un vrai téléphone si besoin.
 - Forme exacte de l'écrivain MP4, et part de 1 Mio dans la nouvelle table.
+
+## Décisions prises en cours de route
+
+- **Ovale des masques** : celui des photos (élargi de 30 %, allongé de 40 %, remonté sur le front), soit au moins les 30 % prévus. Un visage à moitié hors champ garde son ovale entier.
+- **Dimensions** : le petit côté reste à 480 quand le grand dépasse 848 de moins de 1 % (le 16:9 donne 848×480) ; au-delà, c'est le grand côté qui est plafonné (le 21:9 donne 848×352).
+- **Retard de l'encodeur AAC** : les deux premières trames (2 048 échantillons) sont sautées plutôt que décrites par une liste d'édition, mal lue avant Android 10.
+- **Débit** : le débit demandé est ramené dans la plage de l'encodeur, sinon Android ne trouve aucun encodeur.
+- **Caméra de l'app** : l'image est réduite au format de sortie dès l'enregistrement et l'orientation notée dans le MP4 ; la seconde passe la reporte sur les pixels.
+- **Reprise de l'envoi** : elle vaut pour toutes les pièces jointes. Une reprise qui échoue à son tour efface ses morceaux scellés, et l'essai suivant refait une fermeture neuve (la boîte a pu expirer).
+- **Débit réduit** : le flux LARGE passe à 5 paquets par seconde tant qu'un dépôt de 4 Mio est en cours ; les relèves gardent leur rythme.
+- **Texte d'attente** : « Comptez jusqu'à quelques minutes pour une vidéo de 30 secondes », d'après les mesures ci-dessous.
+
+## Mesures (émulateur, 2026-12-05)
+
+- **Traitement** : 8 s de vidéo en environ 20 s ; 28 s en 133 s (détection, voix, deux passes). Plus lent que la durée de la vidéo sur l'émulateur, à mesurer sur un vrai téléphone.
+- **Envoi au palier de 4 Mio** (3,3 Mo, 132 morceaux) à travers le mesh du Pi : 88 s, dépôt et vérification compris.
+- **Téléchargement** par le destinataire : 44 s.
+- **Essai réel** : vidéos de la galerie envoyées dans les deux sens entre l'app de debug et l'app release, reçues, téléchargées et lues en plein écran, visages masqués.
+  - Le premier envoi (vers l'app release, tout juste réinstallée et verrouillée) n'est jamais arrivé ; les suivants oui. Cause inconnue : l'app release n'écrit aucun journal, et le cas ne s'est pas reproduit.
+- **Reste à faire** : la caméra de l'app sur un vrai téléphone (la caméra de l'émulateur ne filme qu'une scène virtuelle) et la vérification allégée E28 du serveur v0.5.0, dès sa publication.
+
