@@ -8,8 +8,10 @@ import java.io.DataOutputStream
  * Fichier MP4 écrit en mémoire : `MediaMuxer` exige un fichier, et la vidéo ne doit pas toucher le
  * disque. Une piste H.264 (sans images B) et, au besoin, une piste AAC ; chaque piste tient en un
  * seul bloc de données. Aucune métadonnée : pas de boîte `udta`, dates de création à zéro.
+ * [rotation] (0, 90, 180, 270) n'est écrite que dans la matrice de la piste vidéo : c'est ainsi que
+ * la caméra de l'app note l'orientation, appliquée ensuite aux pixels par le transcodeur.
  */
-class Mp4Writer(private val width: Int, private val height: Int) {
+class Mp4Writer(private val width: Int, private val height: Int, private val rotation: Int = 0) {
     private var sps: ByteArray? = null
     private var pps: ByteArray? = null
     private val video = ByteArrayOutputStream()
@@ -85,14 +87,14 @@ class Mp4Writer(private val width: Int, private val height: Int) {
         it.writeInt(0); it.writeInt(0); it.writeInt(0) // version et drapeaux, création, modification
         it.writeInt(1000); it.writeInt(durationMs.toInt())
         it.writeInt(0x00010000); it.writeShort(0x0100); it.write(ByteArray(10))
-        matrix(it); it.write(ByteArray(24)); it.writeInt(nextTrack)
+        matrix(it, 0); it.write(ByteArray(24)); it.writeInt(nextTrack)
     }
 
     private fun tkhd(id: Int, durationMs: Long, audio: Boolean) = box("tkhd") {
         it.writeInt(3); it.writeInt(0); it.writeInt(0); it.writeInt(id); it.writeInt(0); it.writeInt(durationMs.toInt())
         it.write(ByteArray(8)); it.writeShort(0); it.writeShort(if (audio) 1 else 0)
         it.writeShort(if (audio) 0x0100 else 0); it.writeShort(0)
-        matrix(it)
+        matrix(it, if (audio) 0 else rotation)
         it.writeInt(if (audio) 0 else width shl 16); it.writeInt(if (audio) 0 else height shl 16)
     }
 
@@ -177,8 +179,15 @@ class Mp4Writer(private val width: Int, private val height: Int) {
     private fun stsc(n: Int) = box("stsc") { o -> o.writeInt(0); o.writeInt(1); o.writeInt(1); o.writeInt(n); o.writeInt(1) }
     private fun stco(offset: Int) = box("stco") { o -> o.writeInt(0); o.writeInt(1); o.writeInt(offset) }
 
-    private fun matrix(o: DataOutputStream) {
-        intArrayOf(0x00010000, 0, 0, 0, 0x00010000, 0, 0, 0, 0x40000000).forEach { o.writeInt(it) }
+    private fun matrix(o: DataOutputStream, degrees: Int) {
+        val one = 0x00010000
+        val (a, b, c, d) = when (degrees) {
+            90 -> listOf(0, one, -one, 0)
+            180 -> listOf(-one, 0, 0, -one)
+            270 -> listOf(0, -one, one, 0)
+            else -> listOf(one, 0, 0, one)
+        }
+        intArrayOf(a, b, 0, c, d, 0, 0, 0, 0x40000000).forEach { o.writeInt(it) }
     }
 
     // ------------------------------------------------------------ outils

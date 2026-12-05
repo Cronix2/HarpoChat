@@ -19,7 +19,6 @@ class H264Encoder(private val width: Int, private val height: Int, bps: Int, pri
     init {
         val format = MediaFormat.createVideoFormat(MIME, width, height).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
-            setInteger(MediaFormat.KEY_BIT_RATE, bps)
             setInteger(MediaFormat.KEY_FRAME_RATE, fps)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
             setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline)
@@ -29,8 +28,11 @@ class H264Encoder(private val width: Int, private val height: Int, bps: Int, pri
             ?: MediaCodecList(MediaCodecList.REGULAR_CODECS).findEncoderForFormat(format.apply { removeKey(MediaFormat.KEY_LEVEL) })
             ?: throw IllegalStateException("aucun encodeur H.264")
         codec = MediaCodec.createByCodecName(name)
+        // Le débit demandé est ramené dans la plage de l'encodeur (sinon il refuserait le format).
+        val type = codec.codecInfo.getCapabilitiesForType(MIME)
+        format.setInteger(MediaFormat.KEY_BIT_RATE, type.videoCapabilities.bitrateRange.clamp(bps))
         // Débit constant si l'encodeur le permet : la taille finale suit mieux la cible.
-        val caps = codec.codecInfo.getCapabilitiesForType(MIME).encoderCapabilities
+        val caps = type.encoderCapabilities
         if (caps.isBitrateModeSupported(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)) {
             format.setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)
         }
