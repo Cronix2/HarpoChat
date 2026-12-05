@@ -75,7 +75,9 @@ fun ChatRoute(
     onGallery: () -> Unit = {},
     onVoice: () -> Unit = {},
     onVerify: () -> Unit = {},
-    onAddContact: () -> Unit = {}
+    onAddContact: () -> Unit = {},
+    onVideo: () -> Unit = {},
+    onVideoGallery: () -> Unit = {}
 ) {
     val repo = session.repo
     val post = session.post
@@ -173,6 +175,8 @@ fun ChatRoute(
         },
         loadPhoto = { id -> session.db.attachmentDao().data(id) },
         onVoice = onVoice,
+        onVideo = if (legacy) null else onVideo,
+        onVideoGallery = if (legacy) null else onVideoGallery,
         voiceOf = { voices[it] },
         voicePlaying = playing,
         voiceProgress = position,

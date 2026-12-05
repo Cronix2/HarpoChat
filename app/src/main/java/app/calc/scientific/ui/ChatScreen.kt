@@ -134,6 +134,9 @@ fun ChatScreen(
     onGallery: (() -> Unit)? = null,
     /** Message vocal à voix transformée (null : indisponible). */
     onVoice: (() -> Unit)? = null,
+    /** Vidéo anonymisée : caméra de l'app, ou galerie (null : indisponible). */
+    onVideo: (() -> Unit)? = null,
+    onVideoGallery: (() -> Unit)? = null,
     /** Vocal d'un message (null : pas un vocal). */
     voiceOf: (String) -> VoiceUi? = { null },
     /** Vocal en cours de lecture et son avancement. */
@@ -235,7 +238,9 @@ fun ChatScreen(
         onDismiss = { showAttach = false },
         onCamera = onCamera?.let { f -> { showAttach = false; f() } },
         onGallery = onGallery?.let { f -> { showAttach = false; f() } },
-        onVoice = onVoice?.let { f -> { showAttach = false; f() } }
+        onVoice = onVoice?.let { f -> { showAttach = false; f() } },
+        onVideo = onVideo?.let { f -> { showAttach = false; f() } },
+        onVideoGallery = onVideoGallery?.let { f -> { showAttach = false; f() } }
     )
 }
 
@@ -493,13 +498,18 @@ private fun RoundAction(icon: ImageVector, description: String, onClick: () -> U
 /** Pièces jointes : photos anonymisées et voix transformée actives ; fichiers annoncés. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AttachSheet(onDismiss: () -> Unit, onCamera: (() -> Unit)?, onGallery: (() -> Unit)?, onVoice: (() -> Unit)?) {
+private fun AttachSheet(
+    onDismiss: () -> Unit, onCamera: (() -> Unit)?, onGallery: (() -> Unit)?, onVoice: (() -> Unit)?,
+    onVideo: (() -> Unit)?, onVideoGallery: (() -> Unit)?
+) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Palette.Sheet) {
         Column(Modifier.navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Joindre", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = 8.dp))
             AttachRow(LineIcons.Camera, "Caméra", "Visages masqués avant l'envoi, rien n'est enregistré", onCamera)
             AttachRow(LineIcons.Image, "Galerie", "Visages masqués et position retirée avant l'envoi", onGallery)
             AttachRow(LineIcons.Mic, "Message vocal", "Voix transformée sur ce téléphone avant l'envoi", onVoice)
+            AttachRow(LineIcons.Video, "Vidéo", "Visages masqués et voix transformée, rien n'est enregistré", onVideo)
+            AttachRow(LineIcons.VideoFile, "Vidéo de la galerie", "Visages masqués, voix transformée, 30 secondes au plus", onVideoGallery)
             AttachRow(LineIcons.File, "Fichier", "Métadonnées retirées")
             Text(
                 "Les fichiers arrivent avec une prochaine version.",
