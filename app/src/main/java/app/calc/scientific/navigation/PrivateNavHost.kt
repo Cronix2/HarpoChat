@@ -40,6 +40,7 @@ import app.calc.scientific.messaging.ChatRoute
 import app.calc.scientific.messaging.ConversationsScreen
 import app.calc.scientific.messaging.GroupInfoScreen
 import app.calc.scientific.messaging.NewGroupScreen
+import app.calc.scientific.messaging.VerifyContactScreen
 import app.calc.scientific.security.AppLock
 import app.calc.scientific.security.Session
 import app.calc.scientific.settings.ChangeCodesScreen
@@ -58,12 +59,14 @@ private object Routes {
     const val CAMERA = "camera/{threadId}"
     const val PHOTO = "photo/{threadId}"
     const val VOICE = "voice/{threadId}"
+    const val VERIFY = "verify/{threadId}"
     fun chat(id: String) = "chat/$id"
     fun groupInvite(id: String) = "group/$id/invite"
     fun groupInfo(id: String) = "group/$id"
     fun camera(id: String) = "camera/$id"
     fun photo(id: String) = "photo/$id"
     fun voice(id: String) = "voice/$id"
+    fun verify(id: String) = "verify/$id"
 }
 
 /**
@@ -128,8 +131,12 @@ fun PrivateNavHost(session: Session, appLock: AppLock) {
                 onOpenThread = { id -> nav.navigate(Routes.chat(id)) { popUpTo(Routes.CONVERSATIONS) } },
                 onCamera = { nav.navigate(Routes.camera(entry.arguments?.getString("threadId").orEmpty())) },
                 onGallery = { openGallery(entry.arguments?.getString("threadId").orEmpty()) },
-                onVoice = { nav.navigate(Routes.voice(entry.arguments?.getString("threadId").orEmpty())) }
+                onVoice = { nav.navigate(Routes.voice(entry.arguments?.getString("threadId").orEmpty())) },
+                onVerify = { nav.navigate(Routes.verify(entry.arguments?.getString("threadId").orEmpty())) }
             )
+        }
+        composable(Routes.VERIFY, arguments = listOf(navArgument("threadId") { type = NavType.StringType })) { entry ->
+            VerifyContactScreen(session, appLock, entry.arguments?.getString("threadId").orEmpty(), onBack = { nav.popBackStack() })
         }
         composable(Routes.CAMERA, arguments = listOf(navArgument("threadId") { type = NavType.StringType })) { entry ->
             val threadId = entry.arguments?.getString("threadId").orEmpty()

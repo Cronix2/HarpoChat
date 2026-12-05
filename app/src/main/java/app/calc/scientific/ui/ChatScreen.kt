@@ -118,6 +118,8 @@ fun ChatScreen(
     banner: (@Composable () -> Unit)? = null,
     /** Ligne de vérification du contact (pas pour un groupe). */
     showTrust: Boolean = true,
+    /** Toucher la ligne « non vérifié » ouvre la vérification du contact. */
+    onVerify: (() -> Unit)? = null,
     /** Si non nul, la saisie est remplacée par ce texte. */
     inputNotice: String? = null,
     ephemeralEditable: Boolean = true,
@@ -170,7 +172,7 @@ fun ChatScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.Bottom),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp)
             ) {
-                if (showTrust) item(key = "trust") { TrustLine(verified) }
+                if (showTrust) item(key = "trust") { TrustLine(verified, onVerify) }
                 items(messages, key = { it.id }) { m ->
                     // Une bulle arrive en fondu et pousse les autres avec un léger ressort.
                     Box(Modifier.animateItem(Motion.soft(), Motion.soft(IntOffset.VisibilityThreshold), Motion.soft())) {
@@ -321,21 +323,25 @@ private fun InputNotice(text: String) {
 }
 
 @Composable
-private fun TrustLine(verified: Boolean) {
+private fun TrustLine(verified: Boolean, onVerify: (() -> Unit)?) {
     Box(Modifier.fillMaxWidth().padding(bottom = 6.dp), contentAlignment = Alignment.Center) {
         if (verified) {
             Text("Contact vérifié en personne · chiffré de bout en bout", style = MaterialTheme.typography.labelSmall, color = Palette.Faint)
         } else {
             Row(
-                Modifier.background(Palette.AmberBg, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
+                Modifier.clip(RoundedCornerShape(12.dp)).background(Palette.AmberBg)
+                    .then(if (onVerify != null) Modifier.clickable(role = Role.Button, onClickLabel = "Vérifier le contact", onClick = onVerify) else Modifier)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(LineIcons.Warning, null, tint = Palette.Amber, modifier = Modifier.size(16.dp))
                 Text(
-                    "Contact non vérifié : comparez le code de contrôle en personne.",
-                    style = MaterialTheme.typography.labelSmall, color = Palette.Amber
+                    "Contact non vérifié : comparez vos codes de sécurité en personne.",
+                    style = MaterialTheme.typography.labelSmall, color = Palette.Amber,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
+                if (onVerify != null) Text("Vérifier", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = Palette.Amber)
             }
         }
     }

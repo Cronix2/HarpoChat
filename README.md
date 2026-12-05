@@ -75,6 +75,7 @@ The name **HarpoChat** pays homage to **Harpocrates**, the Greco‑Roman god of 
 - **Silent duress wipe** – crypto-shredding (Keystore key destroyed), database, preferences and caches deleted. Discreet confirmation: double vibration, display reset to `0`, no text.
 - **Automatic lock and screen protection** – the private space closes as soon as the app leaves the screen; screenshots, recording and Recents thumbnails are blocked; the keyboard does not learn.
 - **Consent-only contacts** – QR in person or an invite sent through another messenger, with a 6-digit check code. A new contact gets a generated name (« Loutre placide ») that you rename as you like: nobody chooses the name they appear under on your phone.
+- **In-person verification** – a contact added remotely stays « to verify » until you meet: both phones show the same 60-digit safety code, derived from the two identity keys. Scan the other phone's QR, or compare the digits by eye, to mark the contact verified.
 - **End-to-end encryption** – an Olm double ratchet per contact (vodozemac, in the shared Rust core), inside a fixed-size envelope.
 - **Zero-knowledge mesh** – messages cross several volunteer nodes (Sphinx packets, Poisson cover traffic, loops), to mailboxes that keep nothing beyond 7 days. Delivery receipts, persistent outbox.
 - **Pseudonymous groups** – up to 30 members, one admin. Members see how many they are, not who: unknown members appear under a generated name, contacts under the name you gave them. Mentions are rendered with each phone's own names. One shared mailbox per group with Megolm, so a message is sent once whatever the size.
@@ -100,10 +101,10 @@ app/src/main/java/app/calc/scientific/   # neutral package name (same as the app
 ├── security/              # Vault (key derivation), KeyBinder (Keystore), AppLock, PinPolicy
 ├── data/                  # Room + SQLCipher database, repository
 ├── setup/                 # First-launch screen (choose both codes)
-├── messaging/             # Conversations, chat, add contact, PostOffice (mail routing)
+├── messaging/             # Conversations, chat, add and verify contacts, PostOffice (mail routing)
 ├── settings/              # Change codes, background reception, security status
 ├── navigation/            # Private-space navigation graph
-├── e2e/                   # Pairing protocol, end-to-end encryption, message format
+├── e2e/                   # Pairing protocol, safety code, end-to-end encryption, message format
 ├── net/                   # Mesh link: trust roots, TLS + Noise link, cover traffic, loops
 ├── media/                 # Anonymised photos (face detection, masks, editor, in-app camera); voice/: voice resynthesis, AAC, recorder
 └── ui/                    # Theme, chat components, privacy helpers
@@ -173,7 +174,7 @@ The debug APK will be generated in `app/build/outputs/apk/debug/`.
 
 ## Project Roadmap
 
-Done: calculator façade and codes, consent-only contacts, Olm encryption, multi-hop mesh, background reception, pseudonymous groups (membership, Megolm messages, contact recognition, mentions), anonymised photos (face detection, masks, in-app camera, encrypted chunked transfer, to contacts and groups), transformed voice messages, delete for everyone, screenshot report.
+Done: calculator façade and codes, consent-only contacts, Olm encryption, multi-hop mesh, background reception, pseudonymous groups (membership, Megolm messages, contact recognition, mentions), anonymised photos (face detection, masks, in-app camera, encrypted chunked transfer, to contacts and groups), transformed voice messages, in-person contact verification, delete for everyone, screenshot report.
 
 Next:
 

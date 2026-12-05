@@ -38,6 +38,10 @@ interface ThreadDao {
     @Query("UPDATE threads SET ephemeralSeconds = :seconds WHERE id = :id")
     suspend fun setEphemeral(id: String, seconds: Long)
 
+    /** Contact vérifié en personne (ou vérification retirée). */
+    @Query("UPDATE threads SET verified = :verified WHERE id = :id")
+    suspend fun setVerified(id: String, verified: Boolean)
+
     @Query("SELECT ephemeralSeconds FROM threads WHERE id = :id")
     suspend fun ephemeralSeconds(id: String): Long?
 
