@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.scale
 import app.calc.scientific.media.video.MemorySource
 import app.calc.scientific.ui.theme.LineIcons
 import app.calc.scientific.ui.theme.Palette
@@ -102,7 +103,7 @@ private fun firstFrame(mp4: ByteArray): Bitmap? {
         r.setDataSource(MemorySource(mp4))
         r.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)?.let { full ->
             val scale = 480f / maxOf(full.width, full.height)
-            if (scale >= 1f) full else Bitmap.createScaledBitmap(full, (full.width * scale).toInt(), (full.height * scale).toInt(), true).also { full.recycle() }
+            if (scale >= 1f) full else full.scale((full.width * scale).toInt(), (full.height * scale).toInt()).also { full.recycle() }
         }
     } catch (t: Throwable) {
         null

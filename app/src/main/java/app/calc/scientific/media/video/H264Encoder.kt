@@ -17,15 +17,18 @@ class H264Encoder(private val width: Int, private val height: Int, bps: Int, pri
     private var configured = false
 
     init {
-        val format = MediaFormat.createVideoFormat(MIME, width, height).apply {
+        // Niveau 3.1 si possible ; sinon le même format sans niveau (removeKey n'existe qu'à partir d'Android 10).
+        fun format(withLevel: Boolean) = MediaFormat.createVideoFormat(MIME, width, height).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
             setInteger(MediaFormat.KEY_FRAME_RATE, fps)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
             setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline)
-            setInteger(MediaFormat.KEY_LEVEL, MediaCodecInfo.CodecProfileLevel.AVCLevel31)
+            if (withLevel) setInteger(MediaFormat.KEY_LEVEL, MediaCodecInfo.CodecProfileLevel.AVCLevel31)
         }
-        val name = MediaCodecList(MediaCodecList.REGULAR_CODECS).findEncoderForFormat(format)
-            ?: MediaCodecList(MediaCodecList.REGULAR_CODECS).findEncoderForFormat(format.apply { removeKey(MediaFormat.KEY_LEVEL) })
+        val list = MediaCodecList(MediaCodecList.REGULAR_CODECS)
+        var format = format(withLevel = true)
+        val name = list.findEncoderForFormat(format)
+            ?: list.findEncoderForFormat(format(withLevel = false).also { format = it })
             ?: throw IllegalStateException("aucun encodeur H.264")
         codec = MediaCodec.createByCodecName(name)
         // Le débit demandé est ramené dans la plage de l'encodeur (sinon il refuserait le format).

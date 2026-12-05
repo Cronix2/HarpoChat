@@ -137,7 +137,11 @@ fun VideoScreen(session: Session, onDone: () -> Unit) {
                         sent = true
                         // Envoi dans la portée de session : il survit à la navigation, pas au verrouillage.
                         session.scope.launch {
-                            runCatching { session.post.attachments.send(threadId!!, r.mp4, AttachmentPost.Media.Video(r.durationMs, r.width, r.height)) }
+                            try {
+                                runCatching { session.post.attachments.send(threadId!!, r.mp4, AttachmentPost.Media.Video(r.durationMs, r.width, r.height)) }
+                            } finally {
+                                r.mp4.fill(0) // copiée dans la base chiffrée par l'envoi : la version en mémoire disparaît
+                            }
                         }
                         onDone()
                     }, Modifier.fillMaxWidth(), icon = LineIcons.Send)

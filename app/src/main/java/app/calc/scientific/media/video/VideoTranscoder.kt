@@ -2,6 +2,7 @@
 package app.calc.scientific.media.video
 
 import android.graphics.Bitmap
+import androidx.core.graphics.createBitmap
 import app.calc.scientific.media.Face
 import app.calc.scientific.media.voice.AacCodec
 import app.calc.scientific.media.voice.VoiceMorph
@@ -41,7 +42,7 @@ class VideoTranscoder(
         val spanUs = minOf(probe.durationUs.takeIf { it > 0 } ?: maxUs, maxUs).toFloat()
         val (ow, oh) = VideoFormat.outputSize(probe.width, probe.height, probe.rotation)
         val frame = I420(ow, oh)
-        val bitmap = Bitmap.createBitmap(ow, oh, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(ow, oh)
         val timeline = MaskTimeline()
         var adts: ByteArray? = null
         try {
