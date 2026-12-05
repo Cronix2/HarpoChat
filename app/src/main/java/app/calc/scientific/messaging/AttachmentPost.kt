@@ -13,6 +13,10 @@ import app.calc.scientific.data.ATT_UPLOAD_FAILED
 import app.calc.scientific.data.AppDatabase
 import app.calc.scientific.data.AttachmentEntity
 import app.calc.scientific.data.KIND_VOICE
+import app.calc.scientific.data.KIND_VIDEO
+import app.calc.scientific.data.AttachmentPartEntity
+import app.calc.scientific.data.AttachmentStore
+import app.calc.scientific.data.PART_SEALED
 import app.calc.scientific.data.MessageEntity
 import app.calc.scientific.data.SENDER_ME
 import app.calc.scientific.e2e.AppMessage
@@ -58,6 +62,7 @@ class AttachmentPost(
     sealed class Media {
         class Photo(val width: Int, val height: Int) : Media()
         class Voice(val durationMs: Int, val waveform: ByteArray) : Media()
+        class Video(val durationMs: Int, val width: Int, val height: Int) : Media()
     }
 
     private val attachments = db.attachmentDao()
@@ -71,7 +76,8 @@ class AttachmentPost(
 
     /** Range la pièce jointe à envoyer avec son message, puis lance le dépôt. Rend l'id du message et le travail. */
     suspend fun send(threadId: String, data: ByteArray, media: Media): Pair<String, Job> {
-        val bucket = AppMessage.Photo.bucketFor(data.size) ?: throw IllegalArgumentException("pièce jointe trop lourde")
+        val bucket = (if (media is Media.Video) AppMessage.Video.bucketFor(data.size) else AppMessage.Photo.bucketFor(data.size))
+            ?: throw IllegalArgumentException("pièce jointe trop lourde")
         val id = AppMessage.newId().hex()
         val now = clock()
         val ttl = threads.ephemeralSeconds(threadId) ?: 0L
@@ -82,11 +88,17 @@ class AttachmentPost(
                 require(media.waveform.size == AppMessage.Voice.BARS && media.durationMs in 1..AppMessage.Voice.MAX_MS)
                 AttachmentEntity(id, threadId, ByteArray(32), 0, ByteArray(32), bucket, data.size, 0, 0, ATT_UPLOADING, data, now, KIND_VOICE, media.durationMs, media.waveform)
             }
+            is Media.Video -> {
+                require(media.durationMs in 1..AppMessage.Video.MAX_MS)
+                // Les octets passent par [AttachmentStore] : en parts de 1 Mio au-delà.
+                AttachmentEntity(id, threadId, ByteArray(32), 0, ByteArray(32), bucket, data.size, media.width, media.height, ATT_UPLOADING, null, now, KIND_VIDEO, media.durationMs)
+            }
         }
-        val body = if (media is Media.Voice) BODY_VOICE else BODY_PHOTO
+        val body = when (media) { is Media.Voice -> BODY_VOICE; is Media.Video -> BODY_VIDEO; is Media.Photo -> BODY_PHOTO }
         db.withTransaction {
             messages.insert(MessageEntity(id, threadId, SENDER_ME, body, now, MessageStatus.SENDING.code, if (ttl > 0) now + ttl * 1000 else null))
             attachments.insert(row)
+            if (media is Media.Video) AttachmentStore.put(db, id, data)
         }
         return id to scope.launch { upload(id) }
     }
@@ -104,6 +116,7 @@ class AttachmentPost(
     suspend fun receive(threadId: String, sender: String, m: AppMessage): Boolean = when (m) {
         is AppMessage.Photo -> store(db, threadId, sender, m, clock())
         is AppMessage.Voice -> store(db, threadId, sender, m, clock())
+        is AppMessage.Video -> store(db, threadId, sender, m, clock())
         else -> false
     }
 
@@ -120,8 +133,9 @@ class AttachmentPost(
             val data = if (transport.fetchLarge(a.secret, a.epoch, c) { progress(messageId, it, total) }) {
                 runCatching { attachmentOpen(a.key, c.chunks()) }.onFailure { Log.d(TAG, "pièce jointe refusée : ${it.message}") }.getOrNull()
             } else null
-            if (data != null && data.size == a.length) attachments.setData(messageId, data, ATT_READY, clock())
-            else attachments.setState(messageId, ATT_DOWNLOAD_FAILED, clock())
+            if (data != null && data.size == a.length) {
+                db.withTransaction { AttachmentStore.put(db, messageId, data); attachments.setState(messageId, ATT_READY, clock()) }
+            } else attachments.setState(messageId, ATT_DOWNLOAD_FAILED, clock())
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
@@ -141,33 +155,53 @@ class AttachmentPost(
     private suspend fun upload(id: String) {
         if (!claim(id)) return
         try {
+            val a0 = attachments.get(id) ?: return
+            val data = AttachmentStore.get(db, id) ?: return attachments.setState(id, ATT_UPLOAD_FAILED, clock())
+            val bucket = (if (a0.kind == KIND_VIDEO) AppMessage.Video.bucketFor(data.size) else AppMessage.Photo.bucketFor(data.size))
+                ?: return attachments.setState(id, ATT_UPLOAD_FAILED, clock())
+            // Reprise : les morceaux scellés d'un essai interrompu sont réutilisés avec la même clé et
+            // la même boîte. Sinon, nouvelle fermeture, gardée jusqu'à la fin de la vérification.
+            val kept = attachments.parts(id, PART_SEALED)
+            val resumed = kept.isNotEmpty()
+            val chunks: List<ByteArray> = if (resumed) kept.map { it.data } else {
+                val sealed = attachmentSeal(data, core(bucket))
+                val secret = Crypto.random(32)
+                val epoch = epochOf((clock() / 1000).toULong()).toLong()
+                db.withTransaction {
+                    attachments.reseal(id, secret, epoch, sealed.key, bucket, ATT_UPLOADING, clock())
+                    sealed.chunks.forEachIndexed { i, ch -> attachments.insertPart(AttachmentPartEntity(id, PART_SEALED, i, ch)) }
+                }
+                sealed.chunks
+            }
+            if (resumed) attachments.setState(id, ATT_UPLOADING, clock())
             val a = attachments.get(id) ?: return
-            val data = a.data ?: return attachments.setState(id, ATT_UPLOAD_FAILED, clock())
-            val bucket = AppMessage.Photo.bucketFor(data.size) ?: return attachments.setState(id, ATT_UPLOAD_FAILED, clock())
-            val sealed = attachmentSeal(data, core(bucket))
-            val secret = Crypto.random(32)
-            val epoch = epochOf((clock() / 1000).toULong()).toLong()
-            attachments.reseal(id, secret, epoch, sealed.key, bucket, ATT_UPLOADING, clock())
-            val chunks = sealed.chunks
+            val secret = a.secret; val epoch = a.epoch; val key = a.key
+            // Un média de 4 Mio part à 5 morceaux par seconde au plus, pour ne pas saturer les liens entre nœuds.
+            val slow = bucket == AppMessage.Video.BUCKET_4M
             val c = ChunkCollector(chunks.size, ::indexOf)
             progress(id, 0, chunks.size)
-            transport.putLarge(secret, epoch, chunks)
+            if (!resumed) transport.putLarge(secret, epoch, chunks, slow)
             var complete = false
             for (attempt in 0..MAX_REPUTS) {
                 complete = transport.fetchLarge(secret, epoch, c) { progress(id, it, chunks.size) }
                 if (complete || attempt == MAX_REPUTS) break
                 Log.d(TAG, "morceaux manquants : ${c.missing()}")
-                transport.putLarge(secret, epoch, c.missing().map { chunks[it] })
+                transport.putLarge(secret, epoch, c.missing().map { chunks[it] }, slow)
             }
             // Le message qui porte la clé ne part que si tous les morceaux sont sur le mesh.
-            if (!complete) return attachments.setState(id, ATT_UPLOAD_FAILED, clock())
+            if (!complete) {
+                // Une reprise qui échoue à son tour repartira d'une fermeture neuve (boîte peut-être expirée).
+                if (resumed) attachments.deleteParts(id, PART_SEALED)
+                return attachments.setState(id, ATT_UPLOAD_FAILED, clock())
+            }
+            attachments.deleteParts(id, PART_SEALED)
             val msg = messages.get(id) ?: return
             val ttl = msg.expiresAt?.let { (it - msg.time) / 1000 } ?: 0L
             attachments.setState(id, ATT_SENT, clock())
-            val m = if (a.kind == KIND_VOICE) {
-                AppMessage.Voice(id.unhex(), msg.time, ttl, secret, epoch, sealed.key, bucket, data.size, a.durationMs, a.waveform ?: ByteArray(AppMessage.Voice.BARS))
-            } else {
-                AppMessage.Photo(id.unhex(), msg.time, ttl, secret, epoch, sealed.key, bucket, data.size, a.width, a.height)
+            val m = when (a.kind) {
+                KIND_VOICE -> AppMessage.Voice(id.unhex(), msg.time, ttl, secret, epoch, key, bucket, data.size, a.durationMs, a.waveform ?: ByteArray(AppMessage.Voice.BARS))
+                KIND_VIDEO -> AppMessage.Video(id.unhex(), msg.time, ttl, secret, epoch, key, bucket, data.size, a.durationMs, a.width, a.height)
+                else -> AppMessage.Photo(id.unhex(), msg.time, ttl, secret, epoch, key, bucket, data.size, a.width, a.height)
             }
             sendMessage(a.threadId, id, m)
         } catch (e: CancellationException) {
@@ -196,6 +230,7 @@ class AttachmentPost(
         /** Texte du message : aperçu dans la liste des conversations. */
         const val BODY_PHOTO = "Photo"
         const val BODY_VOICE = "Message vocal"
+        const val BODY_VIDEO = "Vidéo"
         /** Redépôts des morceaux manquants avant d'abandonner. */
         const val MAX_REPUTS = 2
 
@@ -203,6 +238,12 @@ class AttachmentPost(
         suspend fun store(db: AppDatabase, threadId: String, sender: String, m: AppMessage.Photo, now: Long): Boolean =
             store(db, threadId, sender, m.id, m.sentAt, m.ttlSeconds, BODY_PHOTO, now) { id ->
                 AttachmentEntity(id, threadId, m.secret, m.epoch, m.key, m.bucket, m.length, m.width, m.height, ATT_REMOTE, null, now)
+            }
+
+        /** Range une vidéo annoncée ; false si déjà reçue ou supprimée. */
+        suspend fun store(db: AppDatabase, threadId: String, sender: String, m: AppMessage.Video, now: Long): Boolean =
+            store(db, threadId, sender, m.id, m.sentAt, m.ttlSeconds, BODY_VIDEO, now) { id ->
+                AttachmentEntity(id, threadId, m.secret, m.epoch, m.key, m.bucket, m.length, m.width, m.height, ATT_REMOTE, null, now, KIND_VIDEO, m.durationMs)
             }
 
         /** Range un vocal annoncé ; false si déjà reçu ou supprimé. */
@@ -228,6 +269,7 @@ class AttachmentPost(
         fun core(bucket: Int): AttachmentBucket = when (bucket) {
             AppMessage.Photo.BUCKET_256K -> AttachmentBucket.K256
             AppMessage.Photo.BUCKET_1M -> AttachmentBucket.M1
+            AppMessage.Video.BUCKET_4M -> AttachmentBucket.M4
             else -> throw IllegalArgumentException("palier inconnu")
         }
     }

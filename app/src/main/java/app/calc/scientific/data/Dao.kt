@@ -5,6 +5,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -232,11 +233,33 @@ interface AttachmentDao {
     @Query("UPDATE attachments SET data = :data, state = :state, updatedAt = :at WHERE messageId = :messageId")
     suspend fun setData(messageId: String, data: ByteArray, state: Int, at: Long)
 
+    @Query("UPDATE attachments SET data = :data WHERE messageId = :messageId")
+    suspend fun setDataOnly(messageId: String, data: ByteArray)
+
+    @Query("UPDATE attachments SET data = NULL WHERE messageId = :messageId")
+    suspend fun clearData(messageId: String)
+
     /** Nouvelle boîte et nouvelle clé pour un nouvel essai d'envoi. */
     @Query("UPDATE attachments SET secret = :secret, epoch = :epoch, `key` = :key, bucket = :bucket, state = :state, updatedAt = :at WHERE messageId = :messageId")
     suspend fun reseal(messageId: String, secret: ByteArray, epoch: Long, key: ByteArray, bucket: Int, state: Int, at: Long)
 
     /** Photos dont le message n'existe plus (message éphémère expiré) : effacées (secure_delete). */
     @Query("DELETE FROM attachments WHERE messageId NOT IN (SELECT id FROM messages)")
-    suspend fun purgeOrphans(): Int
+    suspend fun purgeOrphanRows(): Int
+
+    @Query("DELETE FROM attachment_parts WHERE messageId NOT IN (SELECT messageId FROM attachments)")
+    suspend fun purgeOrphanParts(): Int
+
+    /** Pièces jointes dont le message a disparu, avec leurs parts. */
+    @Transaction
+    suspend fun purgeOrphans(): Int = purgeOrphanRows().also { purgeOrphanParts() }
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertPart(p: AttachmentPartEntity)
+
+    @Query("SELECT * FROM attachment_parts WHERE messageId = :messageId AND kind = :kind ORDER BY idx")
+    suspend fun parts(messageId: String, kind: Int): List<AttachmentPartEntity>
+
+    @Query("DELETE FROM attachment_parts WHERE messageId = :messageId AND kind = :kind")
+    suspend fun deleteParts(messageId: String, kind: Int)
 }

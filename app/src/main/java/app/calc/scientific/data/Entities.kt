@@ -271,6 +271,23 @@ class AttachmentEntity(
 
 const val KIND_PHOTO = 0
 const val KIND_VOICE = 1
+const val KIND_VIDEO = 2
+
+/**
+ * Part d'une pièce jointe de plus de 1 Mio (une ligne Android ne doit pas dépasser 2 Mo) :
+ * [PART_PLAIN] = octets de la vidéo en parts de 1 Mio ; [PART_SEALED] = morceaux scellés gardés
+ * pendant l'envoi, pour reprendre sans resceller (une nouvelle clé rendrait inutiles ceux déjà déposés).
+ */
+@Entity(tableName = "attachment_parts", primaryKeys = ["messageId", "kind", "idx"])
+class AttachmentPartEntity(
+    val messageId: String,
+    val kind: Int,
+    val idx: Int,
+    val data: ByteArray
+)
+
+const val PART_PLAIN = 0
+const val PART_SEALED = 1
 
 /** Ce qu'il faut pour dessiner une bulle, sans charger le JPEG. */
 data class AttachmentMeta(

@@ -27,7 +27,7 @@ class Migration78Test {
             db.version = 7
         }
         // Ouverture avec la migration : Room vérifie que le schéma obtenu est exactement celui attendu.
-        val db = Room.databaseBuilder(ctx, AppDatabase::class.java, name).addMigrations(AppDatabase.MIGRATION_7_8).build()
+        val db = Room.databaseBuilder(ctx, AppDatabase::class.java, name).addMigrations(AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9).build()
         try {
             val a = db.attachmentDao().get("m1")!!
             assertEquals(KIND_PHOTO, a.kind)

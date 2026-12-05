@@ -80,4 +80,10 @@ class NetLogicTest {
         t.expire(20_000)
         assertTrue(t.suspects().isEmpty())
     }
+
+    @Test fun un_media_de_4_mio_ralentit_le_flux_large() {
+        assertEquals(10.0, CoverSchedule.largeRate(slowPending = 0), 0.0)
+        assertEquals(5.0, CoverSchedule.largeRate(slowPending = 1), 0.0)
+        assertEquals(5.0, CoverSchedule.largeRate(slowPending = 3), 0.0)
+    }
 }
