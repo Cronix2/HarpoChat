@@ -74,7 +74,8 @@ fun ChatRoute(
     onCamera: () -> Unit = {},
     onGallery: () -> Unit = {},
     onVoice: () -> Unit = {},
-    onVerify: () -> Unit = {}
+    onVerify: () -> Unit = {},
+    onAddContact: () -> Unit = {}
 ) {
     val repo = session.repo
     val post = session.post
@@ -83,6 +84,8 @@ fun ChatRoute(
     val invites by remember(threadId) { post.incomingGroupInvites(threadId) }.collectAsStateWithLifecycle(initialValue = emptyList())
     val group by remember(threadId) { post.group(threadId) }.collectAsStateWithLifecycle(initialValue = null)
     val members by remember(threadId) { post.groupMembers(threadId) }.collectAsStateWithLifecycle(initialValue = emptyList())
+    // Contact d'avant Olm : conversation archivée, en lecture seule.
+    val legacy by remember(threadId) { post.isLegacy(threadId) }.collectAsStateWithLifecycle(initialValue = false)
     val summaries by remember { repo.summaries() }.collectAsStateWithLifecycle(initialValue = emptyList())
     // Photos du fil (sans leurs JPEG) et progression des transferts en cours.
     val photoRows by remember(threadId) { session.db.attachmentDao().metaForThreadFlow(threadId) }.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -117,7 +120,7 @@ fun ChatRoute(
     }
     // Tentative de capture pendant que la conversation est affichée : signalée aux interlocuteurs.
     CaptureWatcher { kind ->
-        val active = if (isGroup) group?.state == GROUP_ACTIVE else thread != null
+        val active = if (isGroup) group?.state == GROUP_ACTIVE else thread != null && !legacy
         if (active) session.scope.launch { post.reportCapture(threadId, kind) }
     }
     ChatScreen(
@@ -145,12 +148,18 @@ fun ChatRoute(
             !isGroup && thread != null -> ({ renaming = true })
             else -> null
         },
-        banner = if (!isGroup && invites.isNotEmpty()) ({
+        banner = if (legacy) ({
+            LegacyBanner(onAddContact = onAddContact, onDelete = {
+                // Dans la portée de session : la suppression survit à la sortie de l'écran.
+                val job = session.scope.launch { post.deleteLegacyContact(threadId) }
+                uiScope.launch { job.join(); onBack() }
+            })
+        }) else if (!isGroup && invites.isNotEmpty()) ({
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 invites.forEach { inv -> InviteCard(inv, session, onOpenThread) }
             }
         }) else null,
-        showTrust = !isGroup,
+        showTrust = !isGroup && !legacy,
         onVerify = if (!isGroup && thread != null) onVerify else null,
         onCamera = onCamera,
         onGallery = onGallery,
@@ -182,9 +191,10 @@ fun ChatRoute(
                 else -> Unit
             }
         },
-        onDeleteForEveryone = { id -> session.scope.launch { post.deleteForEveryone(threadId, id) } },
+        // Conversation archivée : plus rien ne part, la suppression ne vaut que pour moi.
+        onDeleteForEveryone = if (legacy) null else ({ id -> session.scope.launch { post.deleteForEveryone(threadId, id) } }),
         onDeleteForMe = { id -> session.scope.launch { post.deleteForMe(id) } },
-        inputNotice = if (!isGroup) null else when (group?.state) {
+        inputNotice = if (legacy) "Conversation archivée" else if (!isGroup) null else when (group?.state) {
             null, GROUP_PENDING -> "En attente de l'administrateur"
             GROUP_REMOVED -> "Vous avez été retiré du groupe"
             GROUP_DISSOLVED -> "Ce groupe a été dissous"
@@ -202,7 +212,7 @@ fun ChatRoute(
             ContactSheet(
                 t.title, t.verified,
                 onDismiss = { renaming = false },
-                onVerify = { renaming = false; onVerify() }
+                onVerify = if (legacy) null else ({ renaming = false; onVerify() })
             ) { n ->
                 renaming = false
                 session.scope.launch { repo.renameThread(threadId, n) }
@@ -217,7 +227,7 @@ fun ChatRoute(
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ContactSheet(current: String, verified: Boolean, onDismiss: () -> Unit, onVerify: () -> Unit, onRename: (String) -> Unit) {
+private fun ContactSheet(current: String, verified: Boolean, onDismiss: () -> Unit, onVerify: (() -> Unit)?, onRename: (String) -> Unit) {
     var draft by remember { mutableStateOf(current) }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Palette.Sheet) {
         Column(
@@ -244,7 +254,7 @@ private fun ContactSheet(current: String, verified: Boolean, onDismiss: () -> Un
                 style = MaterialTheme.typography.bodySmall, color = Palette.Muted
             )
             PrimaryButton("Renommer", { onRename(draft.trim()) }, Modifier.fillMaxWidth(), enabled = draft.isNotBlank() && draft.trim() != current)
-            SecondaryButton(if (verified) "Code de sécurité" else "Vérifier le contact", onVerify, Modifier.fillMaxWidth(), icon = LineIcons.ShieldCheck)
+            if (onVerify != null) SecondaryButton(if (verified) "Code de sécurité" else "Vérifier le contact", onVerify, Modifier.fillMaxWidth(), icon = LineIcons.ShieldCheck)
         }
     }
 }
@@ -262,6 +272,43 @@ private fun InviteCard(inv: GroupInviteEntity, session: Session, onOpenThread: (
                 val job = session.scope.launch { session.post.acceptGroup(inv.groupId, inv.threadId) }
                 ui.launch { job.join(); onOpenThread(inv.groupId) }
             }, Modifier.weight(1f))
+        }
+    }
+}
+
+/**
+ * Bandeau d'un contact d'avant Olm : l'ancien chiffrement a disparu, la conversation est archivée.
+ * On peut refaire l'ajout, ou supprimer le contact (confirmation dans le bandeau).
+ */
+@Composable
+private fun LegacyBanner(onAddContact: () -> Unit, onDelete: () -> Unit) {
+    var confirming by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Column(
+            Modifier.fillMaxWidth().background(Palette.Surface, RoundedCornerShape(18.dp)).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            if (!confirming) {
+                Text("Ancien chiffrement", style = MaterialTheme.typography.titleSmall, color = Palette.Text)
+                Text(
+                    "Ce contact a été ajouté avant le chiffrement actuel. La conversation est archivée : vous pouvez la relire, mais plus rien ne part ni n'arrive. Refaites l'ajout pour continuer à vous écrire.",
+                    style = MaterialTheme.typography.bodySmall, color = Palette.Muted
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SecondaryButton("Supprimer", { confirming = true }, Modifier.weight(1f), danger = true)
+                    PrimaryButton("Ajouter à nouveau", onAddContact, Modifier.weight(1f))
+                }
+            } else {
+                Text("Supprimer ce contact ?", style = MaterialTheme.typography.titleSmall, color = Palette.Text)
+                Text(
+                    "La conversation, ses photos et ses vocaux seront effacés de ce téléphone. Votre contact n'en saura rien.",
+                    style = MaterialTheme.typography.bodySmall, color = Palette.Muted
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SecondaryButton("Annuler", { confirming = false }, Modifier.weight(1f))
+                    SecondaryButton("Supprimer", onDelete, Modifier.weight(1f), danger = true)
+                }
+            }
         }
     }
 }

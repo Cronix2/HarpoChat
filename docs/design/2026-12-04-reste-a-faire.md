@@ -8,6 +8,7 @@
 - **Contacts** :
   - ajout seulement par consentement (QR en personne ou invitation à distance, code de contrôle) ;
   - vérification après coup en personne : code de sécurité de 60 chiffres, QR à scanner ou chiffres à comparer ;
+  - contacts d'avant Olm archivés (lecture seule), à rajouter ou supprimer ; ancien chiffrement retiré ;
   - nom généré à l'ajout, renommable ;
   - chiffrement Olm à double cliquet.
 - **Réseau** : mesh multi-sauts à 3 nœuds, trafic de couverture, boîtes sans historique au-delà de 7 jours, réception app verrouillée (PUSH en quelques secondes).
@@ -46,7 +47,6 @@ Fait (note `2026-12-04-suppression-captures-design.md`) : suppression de ses pro
 
 ### 3. Contacts
 
-- **Anciens contacts appairés avant Olm** : les inviter à refaire l'ajout, ou les retirer.
 - **Accusés de lecture** (« lu ») : le statut existe, l'envoi non. C'est optionnel : un accusé de lecture renseigne aussi l'autre sur votre activité.
 
 ### 4. Réseau et confidentialité

@@ -21,7 +21,6 @@ import app.calc.scientific.e2e.AppMessage
 import app.calc.scientific.e2e.Crypto
 import app.calc.scientific.e2e.Envelope
 import app.calc.scientific.e2e.GroupEnvelope
-import app.calc.scientific.e2e.PairCipher
 import app.calc.scientific.e2e.Pairing
 import app.calc.scientific.e2e.SafetyCode
 import app.calc.scientific.e2e.hex
@@ -49,7 +48,8 @@ import java.util.concurrent.ConcurrentHashMap
  *   et la boîte entrante de chaque contact.
  * - Traite ce qui arrive : demande d'ajout, acceptation, message, accusé de réception.
  * - Chiffre de bout en bout avec Olm ([Ratchets]) : chaque message part dans une session à double
- *   cliquet, mise sous [Envelope]. Les contacts appairés avant Olm gardent [PairCipher].
+ *   cliquet, mise sous [Envelope]. Les contacts appairés avant Olm sont archivés : rien ne part
+ *   ni n'arrive plus pour eux ([LegacyContacts]).
  * - Vide la file d'envoi ([OutboxEntity]) au rythme du réseau. Elle survit au verrouillage :
  *   un message écrit hors ligne part à la prochaine ouverture.
  */
@@ -98,7 +98,9 @@ class PostOffice(
         scope.launch { attachments.recover() }
         scope.launch { nameDefaultContacts() }
         scope.launch {
-            combine(pairing.invitesFlow(), pairing.outRequestsFlow(), pairing.peersFlow(), groupDao.activeGroupsFlow()) { inv, out, peers, grps ->
+            combine(pairing.invitesFlow(), pairing.outRequestsFlow(), pairing.peersFlow(), groupDao.activeGroupsFlow()) { inv, out, allPeers, grps ->
+                // Contacts d'avant Olm : archivés, leurs boîtes ne sont plus surveillées.
+                val peers = allPeers.filter { it.peerIdentity != null }
                 val now = System.currentTimeMillis()
                 // Boîtes de groupe : génération courante, et précédente pendant 24 h (messages partis avant le changement).
                 val groupBoxes = grps.flatMap { g ->
@@ -328,6 +330,7 @@ class PostOffice(
         if (body.isEmpty()) return
         if (threads.thread(threadId)?.kind == THREAD_GROUP) return sendToGroup(threadId, body)
         val peer = pairing.peer(threadId) ?: return repo.sendLocal(threadId, body)
+        if (peer.peerIdentity == null) return // ancien contact : conversation archivée
         val ttl = threads.ephemeralSeconds(threadId) ?: 0L
         for (part in split(body, AppMessage.MAX_TEXT_BYTES)) {
             val id = AppMessage.newId()
@@ -384,6 +387,12 @@ class PostOffice(
     /** Supprime un message sur ce téléphone seulement. */
     suspend fun deleteForMe(messageId: String) = db.withTransaction { Deletions.deleteLocal(db, messageId) }
 
+    /** Contact d'avant Olm : conversation archivée (lecture seule). */
+    fun isLegacy(threadId: String): Flow<Boolean> = threads.legacyFlow(threadId)
+
+    /** Supprime un ancien contact de ce téléphone ; refuse un contact Olm. */
+    suspend fun deleteLegacyContact(threadId: String): Boolean = LegacyContacts.delete(db, threadId)
+
     /** Tentative de capture dans le fil [threadId] : ligne chez moi, signalement à mes interlocuteurs. */
     suspend fun reportCapture(threadId: String, kind: Int) {
         val m = AppMessage.Capture(AppMessage.newId(), System.currentTimeMillis(), kind)
@@ -412,15 +421,16 @@ class PostOffice(
                         messageId?.let { messages.raiseStatus(it, MessageStatus.SENT.code) }
                         return@withTransaction
                     }
+                    if (peer.peerIdentity == null) return@withTransaction // ancien contact : rien ne part
                     queue(peer.boxOut, seal(peer, m), messageId)
                 }
             }
         }
     }
 
-    /** Chiffre [m] pour [peer] : session Olm sous enveloppe, ou ancien chiffrement. À appeler dans [Ratchets.use]. */
+    /** Chiffre [m] pour [peer] : session Olm sous enveloppe. À appeler dans [Ratchets.use], pour un contact Olm. */
     private suspend fun Ratchets.seal(peer: PeerEntity, m: AppMessage): ByteArray {
-        val s = session(peer.threadId) ?: return PairCipher(peer.keyOut, peer.keyIn).seal(m)
+        val s = checkNotNull(session(peer.threadId)) { "contact sans Olm" }
         val enc = s.encrypt(AppMessage.encode(m))
         saveSession(peer.threadId)
         return Envelope.seal(peer.keyOut, enc.msgType.toInt(), enc.body)
@@ -489,7 +499,7 @@ class PostOffice(
     }
 
     private suspend fun onPeerMessage(peer: PeerEntity, blob: ByteArray) {
-        if (peer.peerIdentity == null) return onLegacyMessage(peer, blob)
+        if (peer.peerIdentity == null) return // ancien contact : plus rien n'est reçu
         val (type, body) = Envelope.open(peer.keyIn, blob) ?: return
         val hash = Crypto.sha256(blob).hex()
         ratchets.use {
@@ -549,15 +559,8 @@ class PostOffice(
                 queue(peer.boxOut, seal(peer, AppMessage.Receipt(listOf(m.id))), null)
             }
             is AppMessage.Receipt -> m.ids.forEach { messages.raiseStatus(it.hex(), MessageStatus.DELIVERED.code) }
-            // Contrôle de groupe : seulement d'un contact Olm (l'ancien chiffrement n'a pas de confidentialité persistante).
-            else -> if (peer.peerIdentity != null && groups.isGroupControl(m)) dispatch(groups.onControl(peer.threadId, m))
+            else -> if (groups.isGroupControl(m)) dispatch(groups.onControl(peer.threadId, m))
         }
-    }
-
-    /** Contact appairé avant Olm. */
-    private suspend fun onLegacyMessage(peer: PeerEntity, blob: ByteArray) {
-        val m = PairCipher(peer.keyOut, peer.keyIn).open(blob) ?: return
-        ratchets.use { db.withTransaction { handle(peer, m) } }
     }
 
     /** Courrier reçu pendant le verrouillage, rangé tel quel (chiffré) : on le traite maintenant. */

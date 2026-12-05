@@ -254,6 +254,7 @@ private fun ThreadRow(t: ThreadSummary, names: Map<Int, String>?, onClick: () ->
             Text(shortTime(t.lastTime ?: t.createdAt), style = MaterialTheme.typography.labelSmall, color = Palette.Faint)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (group) Icon(LineIcons.Users, "Groupe", tint = Palette.Muted, modifier = Modifier.size(15.dp))
+                else if (t.legacy) Chip("Ancien chiffrement", fg = Palette.Muted, bg = Palette.SurfaceHigh)
                 else if (!t.verified) Chip("À vérifier", fg = Palette.Amber, bg = Color(0xFF2A2116))
                 if (t.ephemeralSeconds > 0) Chip(EphemeralChoice.of(t.ephemeralSeconds).short)
                 if (t.unread > 0) {

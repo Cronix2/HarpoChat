@@ -333,6 +333,8 @@ class GroupOfficeTest {
         override suspend fun outgoingInvites(groupId: String) = inv.values.filter { it.groupId == groupId && it.outgoing }
         override suspend fun deleteInvite(groupId: String, threadId: String) { inv.remove(groupId to threadId) }
         override suspend fun deleteInvitesOf(groupId: String) { inv.keys.removeAll { it.first == groupId } }
+        override suspend fun deleteInvitesWith(threadId: String) { inv.keys.removeAll { it.second == threadId } }
+        override suspend fun forgetContact(threadId: String) { m.entries.filter { it.value.contactThreadId == threadId }.forEach { (k, v) -> m[k] = GroupMemberEntity(v.groupId, v.rank, v.signingKey, null, v.localName, v.left) } }
         val sess = LinkedHashMap<Pair<String, String>, GroupSessionEntity>()
         override suspend fun sessions(groupId: String, rank: Int) = sess.values.filter { it.groupId == groupId && it.rank == rank }.sortedByDescending { it.at }
         override suspend fun upsertSession(s: GroupSessionEntity) { sess[s.groupId to s.sessionId] = s }
@@ -352,6 +354,8 @@ class GroupOfficeTest {
         override suspend fun setEphemeral(id: String, seconds: Long) { t[id]?.let { t[id] = it.copy(ephemeralSeconds = seconds) } }
         override suspend fun setVerified(id: String, verified: Boolean) { t[id]?.let { t[id] = it.copy(verified = verified) } }
         override suspend fun ephemeralSeconds(id: String) = t[id]?.ephemeralSeconds
+        override fun legacyFlow(id: String): Flow<Boolean> = MutableStateFlow(false)
+        override suspend fun delete(id: String) { t.remove(id) }
         override suspend fun thread(id: String) = t[id]
         override suspend fun setKind(id: String, kind: Int) { t[id]?.let { t[id] = it.copy(kind = kind) } }
         override fun olmContactsFlow(): Flow<List<ThreadEntity>> = MutableStateFlow(t.values.filter { it.kind == THREAD_CONTACT })

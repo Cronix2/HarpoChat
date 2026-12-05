@@ -57,7 +57,9 @@ data class ThreadSummary(
     val unread: Int,
     val kind: Int,
     /** Membres actifs, pour un groupe. */
-    val memberCount: Int
+    val memberCount: Int,
+    /** Contact appairé avant Olm : conversation archivée. */
+    val legacy: Boolean = false
 )
 
 const val SENDER_ME = "me"
