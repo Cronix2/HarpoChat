@@ -41,6 +41,7 @@ import app.calc.scientific.ui.ChatScreen
 import app.calc.scientific.ui.MintPanel
 import app.calc.scientific.ui.PrimaryButton
 import app.calc.scientific.ui.SecondaryButton
+import app.calc.scientific.ui.theme.LineIcons
 import app.calc.scientific.ui.theme.Palette
 import kotlinx.coroutines.launch
 import app.calc.scientific.data.ATT_DOWNLOADING
@@ -72,7 +73,8 @@ fun ChatRoute(
     onOpenThread: (String) -> Unit,
     onCamera: () -> Unit = {},
     onGallery: () -> Unit = {},
-    onVoice: () -> Unit = {}
+    onVoice: () -> Unit = {},
+    onVerify: () -> Unit = {}
 ) {
     val repo = session.repo
     val post = session.post
@@ -137,7 +139,7 @@ fun ChatRoute(
             count > 1 -> "$count membres"
             else -> "1 membre"
         },
-        // Groupe : la fiche ; contact : le renommer (son nom n'existe que sur ce téléphone).
+        // Groupe : la fiche ; contact : sa fiche (renommage et vérification).
         onTitleClick = when {
             isGroup && group != null -> ({ onOpenGroupInfo(threadId) })
             !isGroup && thread != null -> ({ renaming = true })
@@ -149,6 +151,7 @@ fun ChatRoute(
             }
         }) else null,
         showTrust = !isGroup,
+        onVerify = if (!isGroup && thread != null) onVerify else null,
         onCamera = onCamera,
         onGallery = onGallery,
         photoOf = { photos[it] },
@@ -196,7 +199,11 @@ fun ChatRoute(
     )
     if (renaming) {
         thread?.let { t ->
-            RenameContactSheet(t.title, onDismiss = { renaming = false }) { n ->
+            ContactSheet(
+                t.title, t.verified,
+                onDismiss = { renaming = false },
+                onVerify = { renaming = false; onVerify() }
+            ) { n ->
                 renaming = false
                 session.scope.launch { repo.renameThread(threadId, n) }
             }
@@ -204,10 +211,13 @@ fun ChatRoute(
     }
 }
 
-/** Renommer un contact : le nom n'est visible que sur ce téléphone (et dans les groupes, pour moi). */
+/**
+ * Fiche d'un contact : le renommer (le nom n'est visible que sur ce téléphone, et dans les groupes
+ * pour moi) et ouvrir sa vérification.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun RenameContactSheet(current: String, onDismiss: () -> Unit, onRename: (String) -> Unit) {
+private fun ContactSheet(current: String, verified: Boolean, onDismiss: () -> Unit, onVerify: () -> Unit, onRename: (String) -> Unit) {
     var draft by remember { mutableStateOf(current) }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Palette.Sheet) {
         Column(
@@ -234,6 +244,7 @@ private fun RenameContactSheet(current: String, onDismiss: () -> Unit, onRename:
                 style = MaterialTheme.typography.bodySmall, color = Palette.Muted
             )
             PrimaryButton("Renommer", { onRename(draft.trim()) }, Modifier.fillMaxWidth(), enabled = draft.isNotBlank() && draft.trim() != current)
+            SecondaryButton(if (verified) "Code de sécurité" else "Vérifier le contact", onVerify, Modifier.fillMaxWidth(), icon = LineIcons.ShieldCheck)
         }
     }
 }

@@ -5,8 +5,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.Color as AndroidColor
 import android.os.PersistableBundle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -69,13 +67,6 @@ import app.calc.scientific.ui.ScreenHeader
 import app.calc.scientific.ui.SecondaryButton
 import app.calc.scientific.ui.theme.LineIcons
 import app.calc.scientific.ui.theme.Palette
-import com.google.mlkit.common.MlKitException
-import com.google.mlkit.vision.barcode.common.Barcode
-import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
-import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
-import com.google.zxing.BarcodeFormat
-import com.google.zxing.EncodeHintType
-import com.google.zxing.qrcode.QRCodeWriter
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -111,19 +102,7 @@ fun AddContactScreen(session: Session, appLock: AppLock, onBack: () -> Unit, onO
 
     fun startScan() {
         info = null
-        val options = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
-        // Le scanner du système s'ouvre dans un autre écran : ne pas verrouiller pendant ce temps.
-        appLock.expectExternalActivity(true)
-        GmsBarcodeScanning.getClient(ctx, options).startScan()
-            .addOnSuccessListener { code -> code.rawValue?.let { import(it, inPerson = true) } }
-            .addOnFailureListener { e ->
-                // Fermer le scanner remonte CANCELLED ou INTERNAL selon la version : pas une erreur.
-                val code = (e as? MlKitException)?.errorCode
-                if (code == MlKitException.UNAVAILABLE || code == MlKitException.CODE_SCANNER_UNAVAILABLE ||
-                    code == MlKitException.CODE_SCANNER_GOOGLE_PLAY_SERVICES_VERSION_TOO_OLD
-                ) info = "Scanner indisponible sur cet appareil (services Google requis)."
-            }
-            .addOnCompleteListener { appLock.expectExternalActivity(false) }
+        scanQr(ctx, appLock, onCode = { import(it, inPerson = true) }, onUnavailable = { info = "Scanner indisponible sur cet appareil (services Google requis)." })
     }
 
     Column(Modifier.fillMaxSize().background(Palette.Ink)) {
@@ -252,7 +231,7 @@ private fun RemoteTab(post: PostOffice, appLock: AppLock, onPaste: (String) -> U
     MintPanel {
         Text("Inviter quelqu'un à distance", style = MaterialTheme.typography.titleSmall, color = Palette.Mint)
         Text(
-            "Une invitation valable 48 heures, à envoyer par une autre messagerie. Elle ne contient ni votre nom ni le nom de l'application. Le contact restera « à vérifier » tant que vous n'aurez pas comparé vos codes, par exemple au téléphone.",
+            "Une invitation valable 48 heures, à envoyer par une autre messagerie. Elle ne contient ni votre nom ni le nom de l'application. Comparez vos codes de contrôle avant d'accepter, par exemple au téléphone. Le contact restera « à vérifier » jusqu'à ce que vous compariez vos codes de sécurité en personne.",
             style = MaterialTheme.typography.bodySmall, color = Palette.Muted
         )
     }
@@ -320,7 +299,7 @@ private fun SentRow(r: OutRequestEntity, onCancel: () -> Unit) {
 }
 
 @Composable
-private fun Notice(text: String) {
+internal fun Notice(text: String) {
     Row(
         Modifier.fillMaxWidth().background(Palette.AmberBg, RoundedCornerShape(12.dp)).padding(12.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically
@@ -365,10 +344,3 @@ private fun copySensitive(ctx: Context, text: String) {
 
 /** `ClipDescription.EXTRA_IS_SENSITIVE` (API 33), sans effet sur les versions antérieures. */
 private const val EXTRA_IS_SENSITIVE = "android.content.extra.IS_SENSITIVE"
-
-/** QR en noir sur blanc avec ZXing core (sans la bibliothèque qui exigeait la caméra). */
-private fun renderQr(text: String, size: Int): Bitmap? = runCatching {
-    val matrix = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, size, size, mapOf(EncodeHintType.MARGIN to 1))
-    val pixels = IntArray(size * size) { i -> if (matrix[i % size, i / size]) AndroidColor.BLACK else AndroidColor.WHITE }
-    Bitmap.createBitmap(pixels, size, size, Bitmap.Config.ARGB_8888)
-}.getOrNull()

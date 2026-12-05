@@ -350,6 +350,7 @@ class GroupOfficeTest {
         override suspend fun insertIfAbsent(thread: ThreadEntity) { t.putIfAbsent(thread.id, thread) }
         override suspend fun rename(id: String, title: String) { t[id]?.let { t[id] = it.copy(title = title) } }
         override suspend fun setEphemeral(id: String, seconds: Long) { t[id]?.let { t[id] = it.copy(ephemeralSeconds = seconds) } }
+        override suspend fun setVerified(id: String, verified: Boolean) { t[id]?.let { t[id] = it.copy(verified = verified) } }
         override suspend fun ephemeralSeconds(id: String) = t[id]?.ephemeralSeconds
         override suspend fun thread(id: String) = t[id]
         override suspend fun setKind(id: String, kind: Int) { t[id]?.let { t[id] = it.copy(kind = kind) } }
