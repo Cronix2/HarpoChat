@@ -3,6 +3,7 @@ package app.calc.scientific.messaging
 
 import app.calc.scientific.data.GROUP_ACTIVE
 import app.calc.scientific.data.GROUP_DISSOLVED
+import app.calc.scientific.data.GROUP_FULL
 import app.calc.scientific.data.GROUP_LEFT
 import app.calc.scientific.data.GROUP_PENDING
 import app.calc.scientific.data.GROUP_REMOVED
@@ -18,6 +19,7 @@ import app.calc.scientific.data.ThreadEntity
 import app.calc.scientific.data.ThreadSummary
 import app.calc.scientific.e2e.AppMessage
 import app.calc.scientific.e2e.Crypto
+import app.calc.scientific.e2e.unhex
 import app.calc.scientific.e2e.GroupMemberKey
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -286,6 +288,33 @@ class GroupOfficeTest {
         phones.take(29).forEachIndexed { i, p -> accept(p, id, links[i].second) }
         assertEquals(30, active(a, id).size)
         assertTrue(a.office.invite(id, listOf(links[30].first)).isEmpty())
+    }
+
+    @Test fun groupe_plein_l_invite_est_prevenu() = runBlocking {
+        val phones = List(30) { Phone("P$it") }
+        val links = phones.map { link(a, it) }
+        val (id, out) = a.office.create("Grand", links.take(29).map { it.first }, 0)
+        deliver(a, out)
+        // Une trentième invitation partie avant que le groupe se remplisse (simulée).
+        a.groups.insertInvite(GroupInviteEntity(id, links[29].first, outgoing = true, name = "Grand", memberCount = 1, at = 0))
+        phones[29].groups.insertInvite(GroupInviteEntity(id, links[29].second, outgoing = false, name = "Grand", memberCount = 1, at = 0))
+        phones.take(29).forEachIndexed { i, p -> accept(p, id, links[i].second) }
+        assertEquals(30, active(a, id).size)
+        accept(phones[29], id, links[29].second)
+        // Au lieu de rester « en attente » pour toujours, l'invité apprend que le groupe est complet.
+        assertEquals(GROUP_FULL, phones[29].groups.group(id)!!.state)
+        assertEquals(30, active(a, id).size)
+        // Plus tard, il peut être réinvité.
+        assertNotNull(phones[29].office.onControl(links[29].second, AppMessage.GroupInvite(id.unhex(), "Grand", 30)).let { phones[29].groups.invite(id, links[29].second) })
+    }
+
+    @Test fun groupe_complet_seulement_de_l_administrateur() = runBlocking {
+        val id = newGroup(ab.first)
+        accept(b, id, ab.second)
+        // C n'est pas l'administrateur : son message « complet » est ignoré.
+        c.office.onControl(bc.second, AppMessage.GroupFull(id.unhex())).let { }
+        b.office.onControl(bc.first, AppMessage.GroupFull(id.unhex()))
+        assertEquals(GROUP_ACTIVE, b.groups.group(id)!!.state)
     }
 
     @Test fun invitation_en_double_ignoree() = runBlocking {

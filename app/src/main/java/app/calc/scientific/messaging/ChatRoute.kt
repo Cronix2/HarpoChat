@@ -32,6 +32,7 @@ import app.calc.scientific.data.EphemeralChoice
 import app.calc.scientific.data.GROUP_ACTIVE
 import app.calc.scientific.data.GROUP_DISSOLVED
 import app.calc.scientific.data.GROUP_LEFT
+import app.calc.scientific.data.GROUP_FULL
 import app.calc.scientific.data.GROUP_PENDING
 import app.calc.scientific.data.GROUP_REMOVED
 import app.calc.scientific.data.GroupInviteEntity
@@ -221,6 +222,7 @@ fun ChatRoute(
             GROUP_REMOVED -> "Vous avez été retiré du groupe"
             GROUP_DISSOLVED -> "Ce groupe a été dissous"
             GROUP_LEFT -> "Vous avez quitté le groupe"
+            GROUP_FULL -> "Ce groupe était complet : l'administrateur peut vous réinviter"
             else -> null
         },
         // Dans un groupe, la durée de vie est réglée par l'administrateur.

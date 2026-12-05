@@ -3,6 +3,7 @@ package app.calc.scientific.messaging
 
 import app.calc.scientific.data.GROUP_ACTIVE
 import app.calc.scientific.data.GROUP_DISSOLVED
+import app.calc.scientific.data.GROUP_FULL
 import app.calc.scientific.data.GROUP_LEFT
 import app.calc.scientific.data.GROUP_PENDING
 import app.calc.scientific.data.GROUP_REMOVED
@@ -153,7 +154,7 @@ class GroupOffice(
     // ---------------------------------------------------------------- réception
 
     fun isGroupControl(m: AppMessage): Boolean = when (m) {
-        is AppMessage.GroupInvite, is AppMessage.GroupJoin, is AppMessage.GroupDecline,
+        is AppMessage.GroupInvite, is AppMessage.GroupJoin, is AppMessage.GroupDecline, is AppMessage.GroupFull,
         is AppMessage.GroupGen, is AppMessage.GroupRemoved, is AppMessage.GroupDissolved -> true
         else -> false
     }
@@ -166,6 +167,7 @@ class GroupOffice(
         is AppMessage.GroupGen -> { onGen(fromThreadId, m); emptyList() }
         is AppMessage.GroupRemoved -> { endFromAdmin(fromThreadId, m.groupId, GROUP_REMOVED); emptyList() }
         is AppMessage.GroupDissolved -> { endFromAdmin(fromThreadId, m.groupId, GROUP_DISSOLVED); emptyList() }
+        is AppMessage.GroupFull -> { endFromAdmin(fromThreadId, m.groupId, GROUP_FULL); emptyList() }
         else -> emptyList()
     }
 
@@ -182,7 +184,8 @@ class GroupOffice(
         groups.invite(id, from)?.takeIf { it.outgoing } ?: return emptyList()
         groups.deleteInvite(id, from)
         val active = groups.members(id).filter { !it.left }
-        if (active.size >= AppMessage.GROUP_MAX_MEMBERS || g.nextRank > MAX_RANK) return emptyList()
+        // Plein entre-temps : l'invité est prévenu au lieu de rester « en attente » pour toujours.
+        if (active.size >= AppMessage.GROUP_MAX_MEMBERS || g.nextRank > MAX_RANK) return listOf(Outgoing(from, AppMessage.GroupFull(m.groupId)))
         if (active.any { it.signingKey.contentEquals(m.signingKey) }) return emptyList()
         groups.upsertMember(GroupMemberEntity(id, g.nextRank, m.signingKey, from, null, false))
         return newGeneration(g.copy(nextRank = g.nextRank + 1))
@@ -255,7 +258,7 @@ class GroupOffice(
     }
 
     /** Un ancien membre retiré ou parti peut revenir sur une nouvelle invitation. */
-    private fun GroupEntity.canRejoin() = state == GROUP_REMOVED || state == GROUP_LEFT
+    private fun GroupEntity.canRejoin() = state == GROUP_REMOVED || state == GROUP_LEFT || state == GROUP_FULL
 
     private companion object {
         /** Après un changement de génération, l'ancienne boîte est encore relevée 24 h. */

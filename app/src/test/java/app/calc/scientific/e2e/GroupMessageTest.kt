@@ -61,4 +61,10 @@ class GroupMessageTest {
     @Test fun type_inconnu_rend_null() {
         assertNull(AppMessage.decode(byteArrayOf(1, 9) + gid))
     }
+
+    @Test fun groupe_complet_aller_retour() {
+        val id = ByteArray(16) { it.toByte() }
+        val m = AppMessage.decode(AppMessage.encode(AppMessage.GroupFull(id))) as AppMessage.GroupFull
+        org.junit.Assert.assertArrayEquals(id, m.groupId)
+    }
 }

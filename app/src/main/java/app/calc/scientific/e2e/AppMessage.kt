@@ -25,6 +25,9 @@ sealed class AppMessage {
     /** Réponse de l'invité qui refuse. */
     class GroupDecline(val groupId: ByteArray) : AppMessage()
 
+    /** Réponse de l'administrateur à une acceptation arrivée quand le groupe était déjà plein. */
+    class GroupFull(val groupId: ByteArray) : AppMessage()
+
     /** Nouvelle génération : secret [secret], liste complète des membres, nom et durée de vie. */
     class GroupGen(
         val groupId: ByteArray,
@@ -150,6 +153,7 @@ sealed class AppMessage {
         private const val CAPTURE: Byte = 11
         private const val VOICE: Byte = 12
         private const val VIDEO: Byte = 13
+        private const val GROUP_FULL_MSG: Byte = 14
         private const val PHOTO_SIZE = 2 + 16 + 8 + 4 + 32 + 4 + 32 + 1 + 4 + 2 + 2
         private const val VOICE_SIZE = 2 + 16 + 8 + 4 + 32 + 4 + 32 + 1 + 4 + 4 + Voice.BARS
         private const val VIDEO_SIZE = 2 + 16 + 8 + 4 + 32 + 4 + 32 + 1 + 4 + 4 + 2 + 2
@@ -190,6 +194,7 @@ sealed class AppMessage {
                 head(GROUP_JOIN, m.groupId, KEY_BYTES).put(m.signingKey).array()
             }
             is GroupDecline -> head(GROUP_DECLINE, m.groupId, 0).array()
+            is GroupFull -> head(GROUP_FULL_MSG, m.groupId, 0).array()
             is GroupGen -> {
                 require(m.secret.size == KEY_BYTES)
                 require(m.members.size <= GROUP_MAX_MEMBERS) { "trop de membres" }
@@ -267,6 +272,7 @@ sealed class AppMessage {
                 }
                 GROUP_JOIN -> GroupJoin(bytes(buf, GROUP_ID_BYTES), bytes(buf, KEY_BYTES))
                 GROUP_DECLINE -> GroupDecline(bytes(buf, GROUP_ID_BYTES))
+                GROUP_FULL_MSG -> GroupFull(bytes(buf, GROUP_ID_BYTES))
                 GROUP_GEN -> {
                     val gid = bytes(buf, GROUP_ID_BYTES)
                     val gen = buf.int

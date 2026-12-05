@@ -165,6 +165,8 @@ const val GROUP_REMOVED = 2
 const val GROUP_DISSOLVED = 3
 /** J'ai quitté le groupe de moi-même. */
 const val GROUP_LEFT = 4
+/** Mon acceptation est arrivée quand le groupe était plein : je peux être réinvité. */
+const val GROUP_FULL = 5
 
 /** Un groupe dont je suis membre ou administrateur, et sa génération courante. */
 @Entity(tableName = "groups")
