@@ -84,7 +84,6 @@ fun AddContactScreen(session: Session, appLock: AppLock, onBack: () -> Unit, onO
     var reviewing by remember { mutableStateOf<InRequestEntity?>(null) }
     val incoming by post.incomingRequests.collectAsStateWithLifecycle(initialValue = emptyList())
     val outgoing by post.outgoingRequests.collectAsStateWithLifecycle(initialValue = emptyList())
-    val ctx = LocalContext.current
     val ui = rememberCoroutineScope()
 
     // Mon contact a accepté ma demande pendant que j'étais sur cet écran : on ouvre la conversation.
@@ -100,9 +99,11 @@ fun AddContactScreen(session: Session, appLock: AppLock, onBack: () -> Unit, onO
         }
     }
 
+    // Scan par la caméra de l'app, décodé sur le téléphone (aucun service Google).
+    var scanning by remember { mutableStateOf(false) }
     fun startScan() {
         info = null
-        scanQr(ctx, appLock, onCode = { import(it, inPerson = true) }, onUnavailable = { info = "Scanner indisponible sur cet appareil (services Google requis)." })
+        scanning = true
     }
 
     Column(Modifier.fillMaxSize().background(Palette.Ink)) {
@@ -141,6 +142,15 @@ fun AddContactScreen(session: Session, appLock: AppLock, onBack: () -> Unit, onO
                     if (thread != null) onOpenThread(thread) else info = "Cette invitation a expiré : créez-en une nouvelle."
                 }
             }
+        )
+    }
+
+    if (scanning) {
+        QrScanScreen(
+            hint = "Visez le QR code d'invitation affiché par votre contact.",
+            onCode = { scanning = false; import(it, inPerson = true) },
+            onClose = { scanning = false },
+            onExternal = appLock::expectExternalActivity
         )
     }
 }
