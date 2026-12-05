@@ -99,6 +99,24 @@ class GroupMailOnDeviceTest {
         }
     }
 
+    @Test fun video_annoncee_dans_le_groupe() {
+        val video = AppMessage.Video(AppMessage.newId(), System.currentTimeMillis(), 0, Crypto.random(32), 20_000, Crypto.random(32),
+            AppMessage.Video.BUCKET_4M, 3_500_000, 24_000, 848, 480)
+        val blobs = runBlocking { mails[0].compose(id, video) }
+        receive(1, blobs); receive(2, blobs)
+        for (member in 1..2) {
+            val m = inbox(member).single()
+            assertEquals(AttachmentPost.BODY_VIDEO, m.body)
+            assertEquals("rank:0", m.sender)
+            val a = runBlocking { dbs[member].attachmentDao().get(m.id) }!!
+            assertEquals(app.calc.scientific.data.KIND_VIDEO, a.kind)
+            assertEquals(24_000, a.durationMs)
+            assertEquals(848, a.width)
+            assertEquals(AppMessage.Video.BUCKET_4M, a.bucket)
+            assertTrue(a.key.contentEquals(video.key))
+        }
+    }
+
     @Test fun l_auteur_supprime_son_message_un_autre_membre_non() {
         val t = text("à effacer")
         val first = runBlocking { mails[0].compose(id, t) }
