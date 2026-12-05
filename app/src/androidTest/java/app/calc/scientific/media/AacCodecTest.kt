@@ -66,4 +66,12 @@ class AacCodecTest {
         assertNull(AacCodec.decode(junk))
         assertNull(AacCodec.decode(ByteArray(0)))
     }
+
+    @Test fun le_decodage_est_plafonne_a_la_duree_maximale() {
+        // Flux plus long que permis (silence : trames minuscules, comme un flux forgé) : le
+        // décodage s'arrête à 2 minutes au lieu de tout déployer en mémoire.
+        val adts = AacCodec.encode(ShortArray(fs * 130))
+        val back = AacCodec.decode(adts)!!
+        assertTrue("${back.size} échantillons", back.size <= fs * 120)
+    }
 }

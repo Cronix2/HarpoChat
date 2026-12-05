@@ -23,6 +23,7 @@ object AacCodec {
     private const val CHUNK = 2048
     /** Retard en tête de l'encodeur logiciel d'Android (FDK, AAC-LC) : retiré au décodage. */
     const val ENCODER_DELAY = 2048
+    private const val MAX_SAMPLES = (VoiceRecorder.MAX_MS * RATE / 1000).toInt()
 
     /** Encode [pcm] (mono 16 kHz) en trames AAC précédées chacune d'un en-tête ADTS. */
     fun encode(pcm: ShortArray): ByteArray {
@@ -86,7 +87,10 @@ object AacCodec {
             setByteBuffer("csd-0", ByteBuffer.wrap(byteArrayOf(0x14, 0x08)))
         }
         val codec = runCatching { MediaCodec.createDecoderByType(MIME) }.getOrNull() ?: return null
-        val pcm = ShortArrayBuilder(frames.size * 1024)
+        // Jamais plus que la durée annoncée, ni que la durée maximale d'un vocal : un flux forgé
+        // fait de trames minuscules ne peut pas se déployer en mémoire.
+        val cap = ENCODER_DELAY + minOf(samples ?: MAX_SAMPLES, MAX_SAMPLES)
+        val pcm = ShortArrayBuilder(minOf(frames.size * 1024, cap))
         var channels = 1
         try {
             codec.configure(format, null, null, 0)
@@ -95,7 +99,7 @@ object AacCodec {
             var next = 0
             var inputDone = false
             var idle = 0
-            while (idle < 200) {
+            while (idle < 200 && pcm.size < cap) {
                 if (!inputDone) {
                     val i = codec.dequeueInputBuffer(TIMEOUT_US)
                     if (i >= 0) {
@@ -120,9 +124,9 @@ object AacCodec {
                         val shorts = buf.asShortBuffer()
                         // Sortie stéréo éventuelle : on garde la moyenne des deux voies.
                         if (channels == 2) {
-                            while (shorts.remaining() >= 2) pcm.add(((shorts.get() + shorts.get()) / 2).toShort())
+                            while (shorts.remaining() >= 2 && pcm.size < cap) pcm.add(((shorts.get() + shorts.get()) / 2).toShort())
                         } else {
-                            while (shorts.hasRemaining()) pcm.add(shorts.get())
+                            while (shorts.hasRemaining() && pcm.size < cap) pcm.add(shorts.get())
                         }
                         codec.releaseOutputBuffer(o, false)
                         if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
