@@ -132,7 +132,8 @@ fun PrivateNavHost(session: Session, appLock: AppLock) {
                 onCamera = { nav.navigate(Routes.camera(entry.arguments?.getString("threadId").orEmpty())) },
                 onGallery = { openGallery(entry.arguments?.getString("threadId").orEmpty()) },
                 onVoice = { nav.navigate(Routes.voice(entry.arguments?.getString("threadId").orEmpty())) },
-                onVerify = { nav.navigate(Routes.verify(entry.arguments?.getString("threadId").orEmpty())) }
+                onVerify = { nav.navigate(Routes.verify(entry.arguments?.getString("threadId").orEmpty())) },
+                onAddContact = { nav.navigate(Routes.ADD) }
             )
         }
         composable(Routes.VERIFY, arguments = listOf(navArgument("threadId") { type = NavType.StringType })) { entry ->
