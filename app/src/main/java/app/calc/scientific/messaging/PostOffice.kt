@@ -23,6 +23,7 @@ import app.calc.scientific.e2e.Envelope
 import app.calc.scientific.e2e.GroupEnvelope
 import app.calc.scientific.e2e.PairCipher
 import app.calc.scientific.e2e.Pairing
+import app.calc.scientific.e2e.SafetyCode
 import app.calc.scientific.e2e.hex
 import app.calc.scientific.e2e.unhex
 import app.calc.scientific.net.MeshClient
@@ -598,6 +599,16 @@ class PostOffice(
 
     /** Fin de session : états Olm détruits, clé de sérialisation effacée. */
     fun close() = ratchets.close()
+
+    /**
+     * Code de sécurité du contact [threadId] (60 chiffres), à comparer en personne. Null pour un
+     * contact appairé avant Olm, qui n'a pas de clé d'identité.
+     */
+    suspend fun safetyCode(threadId: String): String? {
+        val peer = pairing.peer(threadId)?.peerIdentity ?: return null
+        val mine = ratchets.use { account().identityKey() }
+        return SafetyCode.of(mine, peer)
+    }
 
     /**
      * Une fois : les contacts Olm encore nommés « Contact » (nom par défaut d'avant) reçoivent leur

@@ -62,6 +62,19 @@ class SafetyCodeTest {
         assertNull(SafetyCode.parse("1".repeat(61)))
     }
 
+    @Test fun scan_identique() {
+        val code = SafetyCode.of(a, b)
+        assertEquals(SafetyCode.Scan.MATCH, SafetyCode.check(code, SafetyCode.of(b, a)))
+    }
+
+    @Test fun scan_different() {
+        assertEquals(SafetyCode.Scan.MISMATCH, SafetyCode.check(SafetyCode.of(a, b), SafetyCode.of(a, m)))
+    }
+
+    @Test fun scan_d_autre_chose() {
+        assertEquals(SafetyCode.Scan.NOT_A_CODE, SafetyCode.check(SafetyCode.of(a, b), "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSY"))
+    }
+
     @Test fun valeur_de_reference() {
         // Recalculée par une implémentation indépendante : un changement casserait la vérification entre versions.
         assertEquals("057637374592855305221992297207090979532806464264135902572575", SafetyCode.of(a, b))

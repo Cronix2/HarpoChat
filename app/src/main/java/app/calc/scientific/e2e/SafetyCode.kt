@@ -37,6 +37,14 @@ object SafetyCode {
         return digits.takeIf { it.length == DIGITS && it.all { c -> c in '0'..'9' } }
     }
 
+    enum class Scan { MATCH, MISMATCH, NOT_A_CODE }
+
+    /** Verdict d'un QR scanné chez le contact, comparé à [mine]. */
+    fun check(mine: String, scanned: String): Scan {
+        val theirs = parse(scanned) ?: return Scan.NOT_A_CODE
+        return if (MessageDigest.isEqual(theirs.toByteArray(), mine.toByteArray())) Scan.MATCH else Scan.MISMATCH
+    }
+
     /** 30 chiffres : six blocs de 5 octets de l'empreinte, chacun réduit à 5 chiffres. */
     private fun fingerprint(key: ByteArray): String {
         val sha = MessageDigest.getInstance("SHA-512")

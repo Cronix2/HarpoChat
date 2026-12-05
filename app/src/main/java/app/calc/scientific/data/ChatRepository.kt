@@ -43,6 +43,8 @@ class ChatRepository(
 
     suspend fun setEphemeral(threadId: String, seconds: Long) = threads.setEphemeral(threadId, seconds)
 
+    suspend fun setVerified(threadId: String, verified: Boolean) = threads.setVerified(threadId, verified)
+
     suspend fun markThreadRead(threadId: String) = messages.markThreadRead(threadId)
 
     suspend fun sendLocal(threadId: String, text: String) {
