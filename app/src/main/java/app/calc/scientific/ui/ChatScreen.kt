@@ -144,6 +144,10 @@ fun ChatScreen(
     voiceProgress: Float = 0f,
     /** Appui sur un vocal : lire, arrêter, télécharger ou renvoyer selon son état. */
     onVoiceTap: (String) -> Unit = {},
+    /** Vidéo d'un message (null : pas une vidéo), ses octets pour la première image, et l'appui. */
+    videoOf: (String) -> VideoUi? = { null },
+    loadVideo: suspend (String) -> ByteArray? = { null },
+    onVideoTap: (String) -> Unit = {},
     /** Photo d'un message (null : message texte). */
     photoOf: (String) -> PhotoUi? = { null },
     /** Appui sur une photo qui n'est pas prête : télécharger ou renvoyer. */
@@ -188,7 +192,10 @@ fun ChatScreen(
                                 voice = voiceOf(m.id),
                                 voicePlaying = voicePlaying == m.id,
                                 voiceProgress = voiceProgress,
-                                onVoiceTap = { onVoiceTap(m.id) }
+                                onVoiceTap = { onVoiceTap(m.id) },
+                                video = videoOf(m.id),
+                                loadVideo = loadVideo,
+                                onVideoTap = { onVideoTap(m.id) }
                             ) { p ->
                                 if (p.state == PhotoState.READY) viewing = m.id else onPhotoAction(m.id)
                             }
@@ -364,6 +371,9 @@ private fun Bubble(
     voicePlaying: Boolean = false,
     voiceProgress: Float = 0f,
     onVoiceTap: () -> Unit = {},
+    video: VideoUi? = null,
+    loadVideo: suspend (String) -> ByteArray? = { null },
+    onVideoTap: () -> Unit = {},
     onPhotoTap: (PhotoUi) -> Unit = {}
 ) {
     val shape = if (m.isMine) RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp) else RoundedCornerShape(20.dp, 20.dp, 20.dp, 6.dp)
@@ -383,6 +393,8 @@ private fun Bubble(
                 PhotoContent(m.id, photo, m.isMine, loadPhoto, onLongPress) { onPhotoTap(photo) }
             } else if (voice != null) {
                 VoiceContent(voice, m.isMine, voicePlaying, voiceProgress, onLongPress, onVoiceTap)
+            } else if (video != null) {
+                VideoContent(m.id, video, m.isMine, loadVideo, onLongPress, onVideoTap)
             } else if (mentionName == null) {
                 Text(m.text, style = MaterialTheme.typography.bodyMedium, color = textColor)
             } else {

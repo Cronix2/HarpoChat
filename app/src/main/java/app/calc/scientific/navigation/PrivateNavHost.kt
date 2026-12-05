@@ -44,6 +44,7 @@ import app.calc.scientific.messaging.VerifyContactScreen
 import app.calc.scientific.media.video.VideoCameraScreen
 import app.calc.scientific.media.video.VideoDraft
 import app.calc.scientific.media.video.VideoScreen
+import app.calc.scientific.media.video.VideoPlayerScreen
 import app.calc.scientific.security.AppLock
 import app.calc.scientific.security.Session
 import app.calc.scientific.settings.ChangeCodesScreen
@@ -65,6 +66,7 @@ private object Routes {
     const val VERIFY = "verify/{threadId}"
     const val VIDEO_CAMERA = "videocam/{threadId}"
     const val VIDEO = "video/{threadId}"
+    const val PLAYER = "player/{messageId}"
     fun chat(id: String) = "chat/$id"
     fun groupInvite(id: String) = "group/$id/invite"
     fun groupInfo(id: String) = "group/$id"
@@ -74,6 +76,7 @@ private object Routes {
     fun verify(id: String) = "verify/$id"
     fun videoCamera(id: String) = "videocam/$id"
     fun video(id: String) = "video/$id"
+    fun player(id: String) = "player/$id"
 }
 
 /**
@@ -156,7 +159,8 @@ fun PrivateNavHost(session: Session, appLock: AppLock) {
                 onVerify = { nav.navigate(Routes.verify(entry.arguments?.getString("threadId").orEmpty())) },
                 onAddContact = { nav.navigate(Routes.ADD) },
                 onVideo = { nav.navigate(Routes.videoCamera(entry.arguments?.getString("threadId").orEmpty())) },
-                onVideoGallery = { openVideoGallery(entry.arguments?.getString("threadId").orEmpty()) }
+                onVideoGallery = { openVideoGallery(entry.arguments?.getString("threadId").orEmpty()) },
+                onOpenVideo = { id -> nav.navigate(Routes.player(id)) }
             )
         }
         composable(Routes.VIDEO_CAMERA, arguments = listOf(navArgument("threadId") { type = NavType.StringType })) { entry ->
@@ -170,6 +174,11 @@ fun PrivateNavHost(session: Session, appLock: AppLock) {
                 onClose = { nav.popBackStack() },
                 onExternal = appLock::expectExternalActivity
             )
+        }
+        composable(Routes.PLAYER, arguments = listOf(navArgument("messageId") { type = NavType.StringType })) { entry ->
+            VideoPlayerScreen(session, entry.arguments?.getString("messageId").orEmpty(), onClose = {
+                if (nav.currentDestination?.route == Routes.PLAYER) nav.popBackStack()
+            })
         }
         composable(Routes.VIDEO, arguments = listOf(navArgument("threadId") { type = NavType.StringType })) {
             // Un seul retour, même si « Envoyer » et le retour arrivent ensemble.
