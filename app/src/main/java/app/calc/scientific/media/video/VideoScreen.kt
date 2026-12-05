@@ -122,7 +122,7 @@ fun VideoScreen(session: Session, onDone: () -> Unit) {
                 Stage.Working -> {
                     Text("Masquage des visages et transformation de la voix…", style = MaterialTheme.typography.bodyLarge, color = Palette.TextSoft, textAlign = TextAlign.Center)
                     LinearProgressIndicator(progress = { progress }, color = Palette.Mint, trackColor = Palette.MintTrack, modifier = Modifier.fillMaxWidth(0.7f))
-                    Text("Comptez à peu près la durée de la vidéo.", style = MaterialTheme.typography.bodySmall, color = Palette.Muted)
+                    Text("Comptez jusqu'à quelques minutes pour une vidéo de 30 secondes.", style = MaterialTheme.typography.bodySmall, color = Palette.Muted, textAlign = TextAlign.Center)
                 }
                 is Stage.Failed -> {
                     Text(s.message, style = MaterialTheme.typography.bodyLarge, color = Palette.TextSoft, textAlign = TextAlign.Center)
