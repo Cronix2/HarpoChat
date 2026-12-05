@@ -23,6 +23,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import app.calc.scientific.media.CameraScreen
 import app.calc.scientific.media.PhotoEditorScreen
 import app.calc.scientific.media.PhotoLoader
+import app.calc.scientific.media.voice.VoiceScreen
 import app.calc.scientific.media.MaskBaker
 import app.calc.scientific.media.render
 import kotlinx.coroutines.Dispatchers
@@ -34,6 +35,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import app.calc.scientific.messaging.AddContactScreen
+import app.calc.scientific.messaging.AttachmentPost
 import app.calc.scientific.messaging.ChatRoute
 import app.calc.scientific.messaging.ConversationsScreen
 import app.calc.scientific.messaging.GroupInfoScreen
@@ -55,11 +57,13 @@ private object Routes {
     const val GROUP_INFO = "group/{groupId}"
     const val CAMERA = "camera/{threadId}"
     const val PHOTO = "photo/{threadId}"
+    const val VOICE = "voice/{threadId}"
     fun chat(id: String) = "chat/$id"
     fun groupInvite(id: String) = "group/$id/invite"
     fun groupInfo(id: String) = "group/$id"
     fun camera(id: String) = "camera/$id"
     fun photo(id: String) = "photo/$id"
+    fun voice(id: String) = "voice/$id"
 }
 
 /**
@@ -123,7 +127,8 @@ fun PrivateNavHost(session: Session, appLock: AppLock) {
                 onOpenGroupInfo = { nav.navigate(Routes.groupInfo(it)) },
                 onOpenThread = { id -> nav.navigate(Routes.chat(id)) { popUpTo(Routes.CONVERSATIONS) } },
                 onCamera = { nav.navigate(Routes.camera(entry.arguments?.getString("threadId").orEmpty())) },
-                onGallery = { openGallery(entry.arguments?.getString("threadId").orEmpty()) }
+                onGallery = { openGallery(entry.arguments?.getString("threadId").orEmpty()) },
+                onVoice = { nav.navigate(Routes.voice(entry.arguments?.getString("threadId").orEmpty())) }
             )
         }
         composable(Routes.CAMERA, arguments = listOf(navArgument("threadId") { type = NavType.StringType })) { entry ->
@@ -132,6 +137,22 @@ fun PrivateNavHost(session: Session, appLock: AppLock) {
                 onCaptured = { openEditor(threadId, it) },
                 onUseGallery = { nav.popBackStack(); openGallery(threadId) },
                 onClose = { nav.popBackStack() },
+                onExternal = appLock::expectExternalActivity
+            )
+        }
+        composable(Routes.VOICE, arguments = listOf(navArgument("threadId") { type = NavType.StringType })) { entry ->
+            val threadId = entry.arguments?.getString("threadId").orEmpty()
+            // Un seul retour, même si « Envoyer » et le retour arrivent ensemble.
+            fun leave() { if (nav.currentDestination?.route == Routes.VOICE) nav.popBackStack() }
+            VoiceScreen(
+                onSend = { note ->
+                    // Envoi dans la portée de session : il survit à la navigation, pas au verrouillage.
+                    session.scope.launch {
+                        runCatching { session.post.attachments.send(threadId, note.adts, AttachmentPost.Media.Voice(note.durationMs, note.waveform)) }
+                    }
+                    leave()
+                },
+                onClose = ::leave,
                 onExternal = appLock::expectExternalActivity
             )
         }
@@ -149,7 +170,7 @@ fun PrivateNavHost(session: Session, appLock: AppLock) {
                     // Gravure et envoi dans la portée de session : ils survivent à la navigation, pas au verrouillage.
                     if (threadId != null) session.scope.launch {
                         val jpeg = withContext(Dispatchers.Default) { MaskBaker.render(bitmap, masks) }
-                        runCatching { session.post.photos.send(threadId, jpeg, bitmap.width, bitmap.height) }
+                        runCatching { session.post.attachments.send(threadId, jpeg, AttachmentPost.Media.Photo(bitmap.width, bitmap.height)) }
                     }
                     leave()
                 }

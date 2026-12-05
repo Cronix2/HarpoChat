@@ -258,8 +258,17 @@ class AttachmentEntity(
     val height: Int,
     val state: Int,
     val data: ByteArray?,
-    val updatedAt: Long
+    val updatedAt: Long,
+    /** [KIND_PHOTO] ou [KIND_VOICE]. */
+    @ColumnInfo(defaultValue = "0") val kind: Int = KIND_PHOTO,
+    /** Durée d'un vocal ; 0 pour une photo. */
+    @ColumnInfo(defaultValue = "0") val durationMs: Int = 0,
+    /** Niveaux de la forme d'onde d'un vocal ; null pour une photo. */
+    val waveform: ByteArray? = null
 )
+
+const val KIND_PHOTO = 0
+const val KIND_VOICE = 1
 
 /** Ce qu'il faut pour dessiner une bulle, sans charger le JPEG. */
 data class AttachmentMeta(
@@ -268,5 +277,8 @@ data class AttachmentMeta(
     val bucket: Int,
     val length: Int,
     val width: Int,
-    val height: Int
+    val height: Int,
+    val kind: Int = KIND_PHOTO,
+    val durationMs: Int = 0,
+    val waveform: ByteArray? = null
 )

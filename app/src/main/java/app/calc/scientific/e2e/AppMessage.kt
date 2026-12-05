@@ -82,6 +82,31 @@ sealed class AppMessage {
         }
     }
 
+    /**
+     * Message vocal à voix transformée (note 2026-12-05-voix-transformee-design.md) : mêmes
+     * champs de transport qu'une photo (paliers de [Photo.CAPACITY]), plus sa durée et
+     * [Voice.BARS] niveaux pour dessiner la forme d'onde avant téléchargement.
+     */
+    class Voice(
+        val id: ByteArray,
+        val sentAt: Long,
+        val ttlSeconds: Long,
+        val secret: ByteArray,
+        val epoch: Long,
+        val key: ByteArray,
+        val bucket: Int,
+        val length: Int,
+        val durationMs: Int,
+        val waveform: ByteArray
+    ) : AppMessage() {
+        companion object {
+            const val MAX_MS = 120_000
+            /** En dessous, l'écran d'enregistrement ne propose pas l'envoi. */
+            const val MIN_MS = 500
+            const val BARS = 32
+        }
+    }
+
     companion object {
         private const val VERSION: Byte = 1
         private const val TEXT: Byte = 1
@@ -95,7 +120,9 @@ sealed class AppMessage {
         private const val PHOTO: Byte = 9
         private const val DELETE: Byte = 10
         private const val CAPTURE: Byte = 11
+        private const val VOICE: Byte = 12
         private const val PHOTO_SIZE = 2 + 16 + 8 + 4 + 32 + 4 + 32 + 1 + 4 + 2 + 2
+        private const val VOICE_SIZE = 2 + 16 + 8 + 4 + 32 + 4 + 32 + 1 + 4 + 4 + Voice.BARS
         const val GROUP_ID_BYTES = 16
         const val GROUP_NAME_MAX_BYTES = 48
         const val GROUP_MAX_MEMBERS = 30
@@ -161,6 +188,14 @@ sealed class AppMessage {
                 ByteBuffer.allocate(PHOTO_SIZE).put(VERSION).put(PHOTO).put(m.id).putLong(m.sentAt).putInt(m.ttlSeconds.toInt())
                     .put(m.secret).putInt(m.epoch.toInt()).put(m.key).put(m.bucket.toByte()).putInt(m.length)
                     .putShort(m.width.toShort()).putShort(m.height.toShort()).array()
+            }
+            is Voice -> {
+                require(m.id.size == ID_BYTES && m.secret.size == KEY_BYTES && m.key.size == KEY_BYTES)
+                require(m.bucket in 0..255 && m.length >= 0 && m.durationMs >= 0)
+                require(m.waveform.size == Voice.BARS) { "forme d'onde de ${Voice.BARS} niveaux attendue" }
+                ByteBuffer.allocate(VOICE_SIZE).put(VERSION).put(VOICE).put(m.id).putLong(m.sentAt).putInt(m.ttlSeconds.toInt())
+                    .put(m.secret).putInt(m.epoch.toInt()).put(m.key).put(m.bucket.toByte()).putInt(m.length)
+                    .putInt(m.durationMs).put(m.waveform).array()
             }
         }
 
@@ -233,6 +268,21 @@ sealed class AppMessage {
                     // Seuls les paliers d'une photo, et une taille qui tient dans le sien.
                     if (bucket !in Photo.CAPACITY.indices || length !in 1..Photo.CAPACITY[bucket]) return null
                     Photo(id, sentAt, ttl, secret, epoch, key, bucket, length, w, h)
+                }
+                VOICE -> {
+                    val id = bytes(buf, ID_BYTES)
+                    val sentAt = buf.long
+                    val ttl = buf.int.toLong() and 0xffffffffL
+                    val secret = bytes(buf, KEY_BYTES)
+                    val epoch = buf.int.toLong() and 0xffffffffL
+                    val key = bytes(buf, KEY_BYTES)
+                    val bucket = buf.get().toInt() and 0xff
+                    val length = buf.int
+                    val ms = buf.int
+                    val waveform = bytes(buf, Voice.BARS)
+                    if (bucket !in Photo.CAPACITY.indices || length !in 1..Photo.CAPACITY[bucket]) return null
+                    if (ms !in 1..Voice.MAX_MS) return null
+                    Voice(id, sentAt, ttl, secret, epoch, key, bucket, length, ms, waveform)
                 }
                 else -> null
             }

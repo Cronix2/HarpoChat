@@ -83,6 +83,22 @@ class GroupMailOnDeviceTest {
         assertEquals(340_000, a.length)
     }
 
+    @Test fun vocal_annonce_dans_le_groupe() {
+        val voice = AppMessage.Voice(AppMessage.newId(), System.currentTimeMillis(), 0, Crypto.random(32), 20_000, Crypto.random(32),
+            AppMessage.Photo.BUCKET_256K, 90_000, 30_000, ByteArray(AppMessage.Voice.BARS) { 3 })
+        val blobs = runBlocking { mails[0].compose(id, voice) }
+        receive(1, blobs); receive(2, blobs)
+        for (member in 1..2) {
+            val m = inbox(member).single()
+            assertEquals(AttachmentPost.BODY_VOICE, m.body)
+            assertEquals("rank:0", m.sender)
+            val a = runBlocking { dbs[member].attachmentDao().get(m.id) }!!
+            assertEquals(app.calc.scientific.data.KIND_VOICE, a.kind)
+            assertEquals(30_000, a.durationMs)
+            assertTrue(a.key.contentEquals(voice.key))
+        }
+    }
+
     @Test fun l_auteur_supprime_son_message_un_autre_membre_non() {
         val t = text("à effacer")
         val first = runBlocking { mails[0].compose(id, t) }

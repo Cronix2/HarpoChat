@@ -86,7 +86,7 @@ class GroupMail(
 
     /** Blobs à déposer dans la boîte courante pour envoyer [m] dans le groupe [groupId]. */
     suspend fun compose(groupId: String, m: AppMessage): List<ByteArray> {
-        require(m is AppMessage.Text || m is AppMessage.Photo || m is AppMessage.Delete || m is AppMessage.Capture)
+        require(m is AppMessage.Text || m is AppMessage.Photo || m is AppMessage.Voice || m is AppMessage.Delete || m is AppMessage.Capture)
         val g = groups.group(groupId)?.takeIf { it.state == GROUP_ACTIVE && it.myRank >= 0 } ?: return emptyList()
         val now = clock()
         val keys = GroupEnvelope.keys(g.id.unhex(), g.secret)
@@ -180,7 +180,8 @@ class GroupMail(
             val decoded = AppMessage.decode(dec.plaintext)
             val sender = "$SENDER_RANK${rank}"
             when (decoded) {
-                is AppMessage.Photo -> { PhotoPost.store(db, g.id, sender, decoded, now); return true }
+                is AppMessage.Photo -> { AttachmentPost.store(db, g.id, sender, decoded, now); return true }
+                is AppMessage.Voice -> { AttachmentPost.store(db, g.id, sender, decoded, now); return true }
                 // L'auteur supprime ses messages ; un membre ne peut pas supprimer ceux d'un autre.
                 is AppMessage.Delete -> { Deletions.apply(db, g.id, sender, decoded.ids.map { it.hex() }, now); return true }
                 is AppMessage.Capture -> {

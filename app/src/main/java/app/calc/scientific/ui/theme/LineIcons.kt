@@ -81,4 +81,8 @@ object LineIcons {
     }
     val Backspace by lazy { stroke("backspace", "M21 5H9l-6 7 6 7h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1z", "M12 9l6 6M18 9l-6 6") }
     val Play by lazy { filled("play", "M7 4v16l13-8z") }
+    val Pause by lazy { filled("pause", "M6 4h4v16H6zM14 4h4v16h-4z") }
+    val Stop by lazy { filled("stop", "M6 6h12v12H6z") }
+    val Download by lazy { stroke("download", "M12 4v11M7 10l5 5 5-5M5 20h14", width = 2f) }
+    val Refresh by lazy { stroke("refresh", "M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7", width = 2f) }
 }

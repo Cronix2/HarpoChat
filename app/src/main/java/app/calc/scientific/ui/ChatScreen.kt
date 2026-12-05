@@ -130,6 +130,15 @@ fun ChatScreen(
     /** Photo anonymisée : caméra intégrée ou galerie (null : indisponible). */
     onCamera: (() -> Unit)? = null,
     onGallery: (() -> Unit)? = null,
+    /** Message vocal à voix transformée (null : indisponible). */
+    onVoice: (() -> Unit)? = null,
+    /** Vocal d'un message (null : pas un vocal). */
+    voiceOf: (String) -> VoiceUi? = { null },
+    /** Vocal en cours de lecture et son avancement. */
+    voicePlaying: String? = null,
+    voiceProgress: Float = 0f,
+    /** Appui sur un vocal : lire, arrêter, télécharger ou renvoyer selon son état. */
+    onVoiceTap: (String) -> Unit = {},
     /** Photo d'un message (null : message texte). */
     photoOf: (String) -> PhotoUi? = { null },
     /** Appui sur une photo qui n'est pas prête : télécharger ou renvoyer. */
@@ -170,7 +179,11 @@ fun ChatScreen(
                         } else {
                             Bubble(
                                 m, if (m.isMine) null else authorOf?.invoke(m), mentionName, photoOf(m.id), loadPhoto,
-                                onLongPress = if (onDeleteForMe != null) ({ acting = m }) else null
+                                onLongPress = if (onDeleteForMe != null) ({ acting = m }) else null,
+                                voice = voiceOf(m.id),
+                                voicePlaying = voicePlaying == m.id,
+                                voiceProgress = voiceProgress,
+                                onVoiceTap = { onVoiceTap(m.id) }
                             ) { p ->
                                 if (p.state == PhotoState.READY) viewing = m.id else onPhotoAction(m.id)
                             }
@@ -200,7 +213,9 @@ fun ChatScreen(
                     draft = field,
                     onDraft = { field = it },
                     onSend = { onSend(draft.trim()); field = TextFieldValue("") },
-                    onAttach = { showAttach = true }
+                    onAttach = { showAttach = true },
+                    // Micro de la barre de saisie : directement l'enregistrement, sinon la feuille.
+                    onMic = onVoice ?: { showAttach = true }
                 )
             }
         }
@@ -217,7 +232,8 @@ fun ChatScreen(
     if (showAttach) AttachSheet(
         onDismiss = { showAttach = false },
         onCamera = onCamera?.let { f -> { showAttach = false; f() } },
-        onGallery = onGallery?.let { f -> { showAttach = false; f() } }
+        onGallery = onGallery?.let { f -> { showAttach = false; f() } },
+        onVoice = onVoice?.let { f -> { showAttach = false; f() } }
     )
 }
 
@@ -333,6 +349,10 @@ private fun Bubble(
     photo: PhotoUi? = null,
     loadPhoto: suspend (String) -> ByteArray? = { null },
     onLongPress: (() -> Unit)? = null,
+    voice: VoiceUi? = null,
+    voicePlaying: Boolean = false,
+    voiceProgress: Float = 0f,
+    onVoiceTap: () -> Unit = {},
     onPhotoTap: (PhotoUi) -> Unit = {}
 ) {
     val shape = if (m.isMine) RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp) else RoundedCornerShape(20.dp, 20.dp, 20.dp, 6.dp)
@@ -350,6 +370,8 @@ private fun Bubble(
             val textColor = if (m.isMine) Palette.MintText.copy(alpha = 0.95f) else Palette.Text
             if (photo != null) {
                 PhotoContent(m.id, photo, m.isMine, loadPhoto, onLongPress) { onPhotoTap(photo) }
+            } else if (voice != null) {
+                VoiceContent(voice, m.isMine, voicePlaying, voiceProgress, onLongPress, onVoiceTap)
             } else if (mentionName == null) {
                 Text(m.text, style = MaterialTheme.typography.bodyMedium, color = textColor)
             } else {
@@ -411,7 +433,7 @@ private fun remaining(ms: Long): String {
 }
 
 @Composable
-private fun Composer(draft: TextFieldValue, onDraft: (TextFieldValue) -> Unit, onSend: () -> Unit, onAttach: () -> Unit) {
+private fun Composer(draft: TextFieldValue, onDraft: (TextFieldValue) -> Unit, onSend: () -> Unit, onAttach: () -> Unit, onMic: () -> Unit) {
     Column(Modifier.navigationBarsPadding()) {
         HorizontalDivider(color = Palette.Line)
         Row(
@@ -443,7 +465,7 @@ private fun Composer(draft: TextFieldValue, onDraft: (TextFieldValue) -> Unit, o
                 },
                 label = "envoi"
             ) { empty ->
-                if (empty) RoundAction(LineIcons.Mic, "Message vocal", onAttach, filled = true)
+                if (empty) RoundAction(LineIcons.Mic, "Message vocal", onMic, filled = true)
                 else RoundAction(LineIcons.Send, "Envoyer", onSend, filled = true)
             }
         }
@@ -462,19 +484,19 @@ private fun RoundAction(icon: ImageVector, description: String, onClick: () -> U
     }
 }
 
-/** Pièces jointes : photos anonymisées actives ; voix transformée et fichiers annoncés. */
+/** Pièces jointes : photos anonymisées et voix transformée actives ; fichiers annoncés. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AttachSheet(onDismiss: () -> Unit, onCamera: (() -> Unit)?, onGallery: (() -> Unit)?) {
+private fun AttachSheet(onDismiss: () -> Unit, onCamera: (() -> Unit)?, onGallery: (() -> Unit)?, onVoice: (() -> Unit)?) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Palette.Sheet) {
         Column(Modifier.navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Joindre", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = 8.dp))
             AttachRow(LineIcons.Camera, "Caméra", "Visages masqués avant l'envoi, rien n'est enregistré", onCamera)
             AttachRow(LineIcons.Image, "Galerie", "Visages masqués et position retirée avant l'envoi", onGallery)
-            AttachRow(LineIcons.Mic, "Message vocal", "Voix transformée, impossible à reconnaître")
+            AttachRow(LineIcons.Mic, "Message vocal", "Voix transformée sur ce téléphone avant l'envoi", onVoice)
             AttachRow(LineIcons.File, "Fichier", "Métadonnées retirées")
             Text(
-                "Messages vocaux et fichiers arrivent avec une prochaine version.",
+                "Les fichiers arrivent avec une prochaine version.",
                 style = MaterialTheme.typography.bodySmall, color = Palette.Faint, textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
             )
