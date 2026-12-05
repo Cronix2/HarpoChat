@@ -52,6 +52,15 @@ import app.calc.scientific.data.AttachmentMeta
 import app.calc.scientific.ui.PhotoState
 import app.calc.scientific.ui.CaptureWatcher
 import app.calc.scientific.ui.PhotoUi
+import androidx.compose.runtime.DisposableEffect
+import app.calc.scientific.data.KIND_PHOTO
+import app.calc.scientific.data.KIND_VOICE
+import app.calc.scientific.media.voice.AacCodec
+import app.calc.scientific.media.voice.VoiceMorph
+import app.calc.scientific.media.voice.VoicePlayer
+import app.calc.scientific.ui.VoiceUi
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** Conversation [threadId] : titre, vérification et durée éphémère viennent de la base. */
 @Composable
@@ -62,7 +71,8 @@ fun ChatRoute(
     onOpenGroupInfo: (String) -> Unit,
     onOpenThread: (String) -> Unit,
     onCamera: () -> Unit = {},
-    onGallery: () -> Unit = {}
+    onGallery: () -> Unit = {},
+    onVoice: () -> Unit = {}
 ) {
     val repo = session.repo
     val post = session.post
@@ -75,7 +85,18 @@ fun ChatRoute(
     // Photos du fil (sans leurs JPEG) et progression des transferts en cours.
     val photoRows by remember(threadId) { session.db.attachmentDao().metaForThreadFlow(threadId) }.collectAsStateWithLifecycle(initialValue = emptyList())
     val transfers by post.attachments.progress.collectAsStateWithLifecycle()
-    val photos = remember(photoRows, transfers) { photoRows.associate { it.messageId to it.toUi(transfers[it.messageId]) } }
+    val photos = remember(photoRows, transfers) {
+        photoRows.filter { it.kind == KIND_PHOTO }.associate { it.messageId to it.toUi(transfers[it.messageId]) }
+    }
+    val voices = remember(photoRows, transfers) {
+        photoRows.filter { it.kind == KIND_VOICE }.associate { it.messageId to it.toVoiceUi(transfers[it.messageId]) }
+    }
+    // Lecture des vocaux : un seul à la fois, arrêtée en quittant la conversation (et au verrouillage).
+    val uiScope = rememberCoroutineScope()
+    val player = remember { VoicePlayer(uiScope) }
+    DisposableEffect(Unit) { onDispose { player.stop() } }
+    val playing by player.playing.collectAsStateWithLifecycle()
+    val position by player.position.collectAsStateWithLifecycle()
 
     var renaming by remember { mutableStateOf(false) }
 
@@ -139,6 +160,25 @@ fun ChatRoute(
             }
         },
         loadPhoto = { id -> session.db.attachmentDao().data(id) },
+        onVoice = onVoice,
+        voiceOf = { voices[it] },
+        voicePlaying = playing,
+        voiceProgress = position,
+        onVoiceTap = { id ->
+            val v = voices[id]
+            when (v?.state) {
+                PhotoState.REMOTE, PhotoState.DOWNLOAD_FAILED -> post.attachments.download(id)
+                PhotoState.SEND_FAILED -> post.attachments.retry(id)
+                PhotoState.READY, PhotoState.SENDING -> if (playing == id) player.stop() else uiScope.launch {
+                    // Décodé en mémoire à chaque lecture, coupé à la durée annoncée.
+                    val pcm = withContext(Dispatchers.Default) {
+                        session.db.attachmentDao().data(id)?.let { AacCodec.decode(it, v.durationMs * (VoiceMorph.FS / 1000)) }
+                    }
+                    if (pcm != null) player.play(id, pcm) { pcm.fill(0) }
+                }
+                else -> Unit
+            }
+        },
         onDeleteForEveryone = { id -> session.scope.launch { post.deleteForEveryone(threadId, id) } },
         onDeleteForMe = { id -> session.scope.launch { post.deleteForMe(id) } },
         inputNotice = if (!isGroup) null else when (group?.state) {
@@ -213,6 +253,11 @@ private fun InviteCard(inv: GroupInviteEntity, session: Session, onOpenThread: (
             }, Modifier.weight(1f))
         }
     }
+}
+
+/** État d'un vocal pour la bulle. */
+private fun AttachmentMeta.toVoiceUi(p: AttachmentPost.Progress?): VoiceUi = toUi(p).let {
+    VoiceUi(it.state, durationMs, waveform, it.done, it.total)
 }
 
 /** État d'une photo pour la bulle. */
