@@ -75,7 +75,11 @@ fun VerifyContactScreen(session: Session, appLock: AppLock, threadId: String, on
     // Le marquage survit à la sortie de l'écran, pas au verrouillage.
     val scope = session.scope
 
-    LaunchedEffect(threadId) { state = session.post.safetyCode(threadId)?.let { CodeState.Ready(it) } ?: CodeState.Legacy }
+    LaunchedEffect(threadId) {
+        // Verrouillage pendant le calcul : la session Olm est fermée, l'écran va disparaître.
+        val code = runCatching { session.post.safetyCode(threadId) }.getOrElse { return@LaunchedEffect }
+        state = code?.let { CodeState.Ready(it) } ?: CodeState.Legacy
+    }
 
     val name = thread?.title.orEmpty()
     val verified = thread?.verified == true

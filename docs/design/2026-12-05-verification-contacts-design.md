@@ -44,3 +44,14 @@
   - Contact déjà vérifié : « Retirer la vérification ».
 - **Vérification locale** : chacun scanne, ou compare, de son côté ; rien n'est envoyé au contact.
 - **Anciens contacts appairés avant Olm** : pas de clé d'identité, donc pas de code. L'écran invite à refaire l'ajout.
+
+## Vérification
+
+- **Tests JVM** (`SafetyCodeTest`, 13 tests) : même code des deux côtés, format, intermédiaire détecté, un bit changé, une moitié par clé, lecture du QR, QR étranger refusé, verdicts du scan, vecteur de référence.
+- **Test sur appareil** (`ThreadVerifyTest`) : marquer puis retirer la vérification.
+- **Essai réel** (2026-12-05), app de debug et app release appairées à distance à travers le mesh :
+  - les deux écrans affichent les mêmes 60 chiffres ;
+  - « Les codes sont identiques » puis la confirmation marquent le contact vérifié : la conversation et la liste se mettent à jour ;
+  - la fiche du contact ouvre l'écran, et « Retirer la vérification » remet le contact à vérifier ;
+  - le scanner du système s'ouvre et se referme sans verrouiller l'app.
+- **Reste à faire sur deux vrais téléphones** : un scan réel du QR (la caméra de l'émulateur ne peut pas viser l'écran d'un autre téléphone).
