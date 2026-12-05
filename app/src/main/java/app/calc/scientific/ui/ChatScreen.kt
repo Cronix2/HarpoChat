@@ -4,6 +4,7 @@ package app.calc.scientific.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
@@ -134,8 +135,12 @@ fun ChatScreen(
     /** Appui sur une photo qui n'est pas prête : télécharger ou renvoyer. */
     onPhotoAction: (String) -> Unit = {},
     /** JPEG d'une photo disponible sur ce téléphone. */
-    loadPhoto: suspend (String) -> ByteArray? = { null }
+    loadPhoto: suspend (String) -> ByteArray? = { null },
+    /** Suppression d'un de mes messages chez tout le monde, ou d'un message chez moi seulement. */
+    onDeleteForEveryone: ((String) -> Unit)? = null,
+    onDeleteForMe: ((String) -> Unit)? = null
 ) {
+    var acting by remember { mutableStateOf<ChatMsg?>(null) }
     var viewing by remember { mutableStateOf<String?>(null) }
     // Valeur avec sélection : choisir une mention replace le curseur en fin de texte.
     var field by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
@@ -160,8 +165,15 @@ fun ChatScreen(
                 items(messages, key = { it.id }) { m ->
                     // Une bulle arrive en fondu et pousse les autres avec un léger ressort.
                     Box(Modifier.animateItem(Motion.soft(), Motion.soft(IntOffset.VisibilityThreshold), Motion.soft())) {
-                        Bubble(m, if (m.isMine) null else authorOf?.invoke(m), mentionName, photoOf(m.id), loadPhoto) { p ->
-                            if (p.state == PhotoState.READY) viewing = m.id else onPhotoAction(m.id)
+                        if (m.sender.startsWith(SYSTEM_PREFIX)) {
+                            SystemLine(systemText(m, title, authorOf))
+                        } else {
+                            Bubble(
+                                m, if (m.isMine) null else authorOf?.invoke(m), mentionName, photoOf(m.id), loadPhoto,
+                                onLongPress = if (onDeleteForMe != null) ({ acting = m }) else null
+                            ) { p ->
+                                if (p.state == PhotoState.READY) viewing = m.id else onPhotoAction(m.id)
+                            }
                         }
                     }
                 }
@@ -194,6 +206,14 @@ fun ChatScreen(
         }
     }
     viewing?.let { id -> PhotoViewer(id, loadPhoto) { viewing = null } }
+    acting?.let { m ->
+        MessageActions(
+            mine = m.isMine,
+            onDismiss = { acting = null },
+            onDeleteForEveryone = onDeleteForEveryone?.takeIf { m.isMine }?.let { f -> { acting = null; f(m.id) } },
+            onDeleteForMe = { acting = null; onDeleteForMe?.invoke(m.id) }
+        )
+    }
     if (showAttach) AttachSheet(
         onDismiss = { showAttach = false },
         onCamera = onCamera?.let { f -> { showAttach = false; f() } },
@@ -312,6 +332,7 @@ private fun Bubble(
     mentionName: ((Int) -> String?)? = null,
     photo: PhotoUi? = null,
     loadPhoto: suspend (String) -> ByteArray? = { null },
+    onLongPress: (() -> Unit)? = null,
     onPhotoTap: (PhotoUi) -> Unit = {}
 ) {
     val shape = if (m.isMine) RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp) else RoundedCornerShape(20.dp, 20.dp, 20.dp, 6.dp)
@@ -319,6 +340,8 @@ private fun Bubble(
         Column(
             Modifier
                 .widthIn(max = 290.dp)
+                .clip(shape)
+                .then(if (onLongPress != null) Modifier.combinedClickable(onClick = {}, onLongClick = onLongPress, onLongClickLabel = "Actions sur le message") else Modifier)
                 .background(if (m.isMine) Palette.MintBubble else Palette.Surface, shape)
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -326,7 +349,7 @@ private fun Bubble(
             if (author != null) Text(author, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), color = Palette.Mint)
             val textColor = if (m.isMine) Palette.MintText.copy(alpha = 0.95f) else Palette.Text
             if (photo != null) {
-                PhotoContent(m.id, photo, m.isMine, loadPhoto) { onPhotoTap(photo) }
+                PhotoContent(m.id, photo, m.isMine, loadPhoto, onLongPress) { onPhotoTap(photo) }
             } else if (mentionName == null) {
                 Text(m.text, style = MaterialTheme.typography.bodyMedium, color = textColor)
             } else {
@@ -471,5 +494,50 @@ private fun AttachRow(icon: ImageVector, title: String, hint: String, onClick: (
         }
         if (onClick == null) Chip("Bientôt", fg = Palette.Muted, bg = Palette.Surface)
         else Icon(LineIcons.ChevronRight, null, tint = Palette.Faint, modifier = Modifier.size(18.dp))
+    }
+}
+
+/** Préfixe de l'auteur d'une ligne système (signalement de capture). */
+private const val SYSTEM_PREFIX = "sys:"
+
+/** Texte d'une ligne système : « Capture d'écran signalée » chez moi, « Bob a tenté… » chez l'autre. */
+private fun systemText(m: ChatMsg, title: String, authorOf: ((ChatMsg) -> String?)?): String {
+    val recording = m.text.endsWith("recording")
+    val author = m.sender.removePrefix(SYSTEM_PREFIX)
+    if (author == "me") return if (recording) "Enregistrement de l'écran signalé" else "Capture d'écran signalée"
+    val name = authorOf?.invoke(m.copy(sender = author)) ?: title
+    return if (recording) "$name a tenté d'enregistrer l'écran" else "$name a tenté une capture d'écran"
+}
+
+@Composable
+private fun SystemLine(text: String) {
+    Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
+        Row(
+            Modifier.background(Palette.Surface, RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(LineIcons.Warning, null, tint = Palette.Muted, modifier = Modifier.size(14.dp))
+            Text(text, style = MaterialTheme.typography.labelMedium, color = Palette.Muted)
+        }
+    }
+}
+
+/** Actions d'un message : supprimer pour tout le monde (mes messages), ou pour moi. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MessageActions(mine: Boolean, onDismiss: () -> Unit, onDeleteForEveryone: (() -> Unit)?, onDeleteForMe: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Palette.Sheet) {
+        Column(Modifier.navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Message", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = 4.dp))
+            if (onDeleteForEveryone != null) {
+                SecondaryButton("Supprimer pour tout le monde", onDeleteForEveryone, Modifier.fillMaxWidth(), danger = true, icon = LineIcons.Trash)
+            }
+            SecondaryButton("Supprimer pour moi", onDeleteForMe, Modifier.fillMaxWidth(), icon = LineIcons.Trash)
+            Text(
+                if (mine) "Pour tout le monde : le message disparaît aussi chez les autres, sans laisser de trace."
+                else "Vous ne pouvez supprimer chez les autres que vos propres messages.",
+                style = MaterialTheme.typography.bodySmall, color = Palette.Faint
+            )
+        }
     }
 }

@@ -50,6 +50,7 @@ import app.calc.scientific.data.ATT_UPLOADING
 import app.calc.scientific.data.ATT_UPLOAD_FAILED
 import app.calc.scientific.data.AttachmentMeta
 import app.calc.scientific.ui.PhotoState
+import app.calc.scientific.ui.CaptureWatcher
 import app.calc.scientific.ui.PhotoUi
 
 /** Conversation [threadId] : titre, vérification et durée éphémère viennent de la base. */
@@ -90,6 +91,11 @@ fun ChatRoute(
     // Membres actifs que je peux mentionner (pas moi).
     val mentionable = remember(group, members, names) {
         members.filter { !it.left && it.rank != group?.myRank }.mapNotNull { m -> names[m.rank]?.let { m.rank to it } }
+    }
+    // Tentative de capture pendant que la conversation est affichée : signalée aux interlocuteurs.
+    CaptureWatcher { kind ->
+        val active = if (isGroup) group?.state == GROUP_ACTIVE else thread != null
+        if (active) session.scope.launch { post.reportCapture(threadId, kind) }
     }
     ChatScreen(
         title = thread?.title.orEmpty(),
@@ -133,6 +139,8 @@ fun ChatRoute(
             }
         },
         loadPhoto = { id -> session.db.attachmentDao().data(id) },
+        onDeleteForEveryone = { id -> session.scope.launch { post.deleteForEveryone(threadId, id) } },
+        onDeleteForMe = { id -> session.scope.launch { post.deleteForMe(id) } },
         inputNotice = if (!isGroup) null else when (group?.state) {
             null, GROUP_PENDING -> "En attente de l'administrateur"
             GROUP_REMOVED -> "Vous avez été retiré du groupe"

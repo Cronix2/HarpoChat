@@ -371,7 +371,31 @@ class PostOffice(
      * Message d'une photo dont les morceaux sont vérifiés : par Olm au contact, ou par Megolm dans
      * le groupe. Il passe à « envoyé » au départ, comme un texte. Fil de démonstration : local.
      */
-    private suspend fun sendPhoto(threadId: String, messageId: String, m: AppMessage.Photo) {
+    private suspend fun sendPhoto(threadId: String, messageId: String, m: AppMessage.Photo) = sendAppMessage(threadId, messageId, m)
+
+    /** Supprime pour tout le monde l'un de MES messages (les autres ne peuvent être supprimés que chez moi). */
+    suspend fun deleteForEveryone(threadId: String, messageId: String) {
+        val row = messages.get(messageId)?.takeIf { it.threadId == threadId && it.sender == SENDER_ME } ?: return
+        db.withTransaction { Deletions.deleteLocal(db, row.id) }
+        sendAppMessage(threadId, null, AppMessage.Delete(listOf(row.id.unhex())))
+    }
+
+    /** Supprime un message sur ce téléphone seulement. */
+    suspend fun deleteForMe(messageId: String) = db.withTransaction { Deletions.deleteLocal(db, messageId) }
+
+    /** Tentative de capture dans le fil [threadId] : ligne chez moi, signalement à mes interlocuteurs. */
+    suspend fun reportCapture(threadId: String, kind: Int) {
+        val m = AppMessage.Capture(AppMessage.newId(), System.currentTimeMillis(), kind)
+        val ttl = threads.ephemeralSeconds(threadId) ?: 0L
+        db.withTransaction { Deletions.storeCapture(db, threadId, SENDER_ME, m, m.sentAt, ttl) }
+        sendAppMessage(threadId, null, m)
+    }
+
+    /**
+     * Chiffre [m] pour les interlocuteurs du fil et le met en file : Olm pour un contact, Megolm pour
+     * un groupe. [messageId] passe à « envoyé » au départ. Fil de démonstration : rien ne part.
+     */
+    private suspend fun sendAppMessage(threadId: String, messageId: String?, m: AppMessage) {
         ratchets.use {
             db.withTransaction {
                 if (threads.thread(threadId)?.kind == THREAD_GROUP) {
@@ -382,7 +406,11 @@ class PostOffice(
                     val now = System.currentTimeMillis()
                     blobs.forEachIndexed { i, b -> queue(box, b, if (i == blobs.lastIndex) messageId else null, now + i) }
                 } else {
-                    val peer = pairing.peer(threadId) ?: return@withTransaction messages.raiseStatus(messageId, MessageStatus.SENT.code)
+                    val peer = pairing.peer(threadId)
+                    if (peer == null) {
+                        messageId?.let { messages.raiseStatus(it, MessageStatus.SENT.code) }
+                        return@withTransaction
+                    }
                     queue(peer.boxOut, seal(peer, m), messageId)
                 }
             }
@@ -501,6 +529,7 @@ class PostOffice(
     private suspend fun Ratchets.handle(peer: PeerEntity, m: AppMessage) {
         when (m) {
             is AppMessage.Text -> {
+                if (Deletions.tombstoned(db, peer.threadId, "peer", m.id.hex())) return
                 val now = System.currentTimeMillis()
                 val row = MessageEntity(
                     m.id.hex(), peer.threadId, "peer", m.body, minOf(m.sentAt, now), MessageStatus.DELIVERED.code,
@@ -510,6 +539,8 @@ class PostOffice(
                     queue(peer.boxOut, seal(peer, AppMessage.Receipt(listOf(m.id))), null)
                 }
             }
+            is AppMessage.Delete -> Deletions.apply(db, peer.threadId, "peer", m.ids.map { it.hex() }, System.currentTimeMillis())
+            is AppMessage.Capture -> Deletions.storeCapture(db, peer.threadId, "peer", m, System.currentTimeMillis(), threads.ephemeralSeconds(peer.threadId) ?: 0L)
             is AppMessage.Photo -> if (photos.receive(peer.threadId, "peer", m)) {
                 queue(peer.boxOut, seal(peer, AppMessage.Receipt(listOf(m.id))), null)
             }

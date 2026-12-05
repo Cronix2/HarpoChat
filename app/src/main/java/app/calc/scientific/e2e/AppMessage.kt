@@ -41,6 +41,19 @@ sealed class AppMessage {
     /** L'administrateur a dissous le groupe. */
     class GroupDissolved(val groupId: ByteArray) : AppMessage()
 
+    /** L'auteur supprime chez tous ses messages [ids] (note 2026-12-04-suppression-captures-design.md). */
+    class Delete(val ids: List<ByteArray>) : AppMessage() {
+        companion object { const val MAX_IDS = 50 }
+    }
+
+    /** Tentative de capture ([SCREENSHOT]) ou d'enregistrement ([RECORDING]) de l'écran, signalée. */
+    class Capture(val id: ByteArray, val sentAt: Long, val kind: Int) : AppMessage() {
+        companion object {
+            const val SCREENSHOT = 0
+            const val RECORDING = 1
+        }
+    }
+
     /**
      * Photo (note 2026-12-04-envoi-photos-design.md) : ses morceaux attendent dans la boîte
      * éphémère dérivée de [secret] et [epoch], chiffrés avec [key]. [length] et les dimensions
@@ -80,6 +93,8 @@ sealed class AppMessage {
         private const val GROUP_REMOVED: Byte = 7
         private const val GROUP_DISSOLVED: Byte = 8
         private const val PHOTO: Byte = 9
+        private const val DELETE: Byte = 10
+        private const val CAPTURE: Byte = 11
         private const val PHOTO_SIZE = 2 + 16 + 8 + 4 + 32 + 4 + 32 + 1 + 4 + 2 + 2
         const val GROUP_ID_BYTES = 16
         const val GROUP_NAME_MAX_BYTES = 48
@@ -130,6 +145,15 @@ sealed class AppMessage {
             }
             is GroupRemoved -> head(GROUP_REMOVED, m.groupId, 0).array()
             is GroupDissolved -> head(GROUP_DISSOLVED, m.groupId, 0).array()
+            is Delete -> {
+                require(m.ids.size in 1..Delete.MAX_IDS && m.ids.all { it.size == ID_BYTES })
+                ByteBuffer.allocate(3 + m.ids.size * ID_BYTES).put(VERSION).put(DELETE).put(m.ids.size.toByte())
+                    .apply { m.ids.forEach { put(it) } }.array()
+            }
+            is Capture -> {
+                require(m.id.size == ID_BYTES && m.kind in 0..255)
+                ByteBuffer.allocate(2 + ID_BYTES + 8 + 1).put(VERSION).put(CAPTURE).put(m.id).putLong(m.sentAt).put(m.kind.toByte()).array()
+            }
             is Photo -> {
                 require(m.id.size == ID_BYTES && m.secret.size == KEY_BYTES && m.key.size == KEY_BYTES)
                 require(m.bucket in 0..255 && m.length >= 0)
@@ -183,6 +207,18 @@ sealed class AppMessage {
                 }
                 GROUP_REMOVED -> GroupRemoved(bytes(buf, GROUP_ID_BYTES))
                 GROUP_DISSOLVED -> GroupDissolved(bytes(buf, GROUP_ID_BYTES))
+                DELETE -> {
+                    val n = buf.get().toInt() and 0xff
+                    if (n !in 1..Delete.MAX_IDS) return null
+                    Delete(List(n) { bytes(buf, ID_BYTES) })
+                }
+                CAPTURE -> {
+                    val id = bytes(buf, ID_BYTES)
+                    val sentAt = buf.long
+                    val kind = buf.get().toInt() and 0xff
+                    if (kind != Capture.SCREENSHOT && kind != Capture.RECORDING) return null
+                    Capture(id, sentAt, kind)
+                }
                 PHOTO -> {
                     val id = bytes(buf, ID_BYTES)
                     val sentAt = buf.long

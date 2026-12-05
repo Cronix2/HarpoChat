@@ -60,6 +60,13 @@ interface MessageDao {
     @Query("SELECT * FROM messages WHERE id = :id")
     suspend fun get(id: String): MessageEntity?
 
+    /** Suppression demandée par l'auteur : seulement ses propres messages, dans ce fil. */
+    @Query("DELETE FROM messages WHERE threadId = :threadId AND sender = :sender AND id IN (:ids)")
+    suspend fun deleteFrom(threadId: String, sender: String, ids: List<String>): Int
+
+    @Query("DELETE FROM messages WHERE id = :id")
+    suspend fun delete(id: String)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(m: MessageEntity)
 
@@ -139,6 +146,8 @@ interface OutboxDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(o: OutboxEntity)
     @Query("SELECT * FROM outbox ORDER BY createdAt") fun flow(): Flow<List<OutboxEntity>>
     @Query("DELETE FROM outbox WHERE id = :id") suspend fun delete(id: String)
+    @Query("DELETE FROM outbox WHERE messageId = :messageId") suspend fun deleteForMessage(messageId: String)
+    @Query("SELECT * FROM outbox") suspend fun all(): List<OutboxEntity>
 }
 
 @Dao

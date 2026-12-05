@@ -83,6 +83,34 @@ class GroupMailOnDeviceTest {
         assertEquals(340_000, a.length)
     }
 
+    @Test fun l_auteur_supprime_son_message_un_autre_membre_non() {
+        val t = text("à effacer")
+        val first = runBlocking { mails[0].compose(id, t) }
+        receive(1, first); receive(2, first)
+        // Le membre 2 tente de supprimer le message du membre 0 : ignoré.
+        receive(1, runBlocking { mails[2].compose(id, AppMessage.Delete(listOf(t.id))) })
+        assertEquals(listOf("à effacer"), inbox(1).map { it.body })
+        // L'auteur le supprime : il disparaît chez les autres.
+        receive(1, runBlocking { mails[0].compose(id, AppMessage.Delete(listOf(t.id))) })
+        assertTrue(inbox(1).isEmpty())
+    }
+
+    @Test fun suppression_arrivee_avant_le_message() {
+        val t = text("trop tard")
+        val (session, msg) = runBlocking { mails[0].compose(id, t) }.let { it[0] to it[1] }
+        receive(2, listOf(session))
+        receive(2, runBlocking { mails[0].compose(id, AppMessage.Delete(listOf(t.id))) })
+        receive(2, listOf(msg))
+        assertTrue(inbox(2).isEmpty())
+    }
+
+    @Test fun capture_signalee_dans_le_groupe() {
+        receive(1, runBlocking { mails[2].compose(id, AppMessage.Capture(AppMessage.newId(), System.currentTimeMillis(), AppMessage.Capture.SCREENSHOT)) })
+        val m = inbox(1).single()
+        assertEquals("sys:rank:2", m.sender)
+        assertEquals(Deletions.CAPTURE_SCREENSHOT, m.body)
+    }
+
     @Test fun message_avant_la_cle_affiche_ensuite() {
         val (session, msg) = send(0, "en avance").let { it[0] to it[1] }
         receive(2, listOf(msg))

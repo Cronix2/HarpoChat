@@ -14,6 +14,12 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <!--
+        Signalement des captures (permissions normales, sans demande) : une tentative de capture
+        (Android 14+) ou d'enregistrement (Android 15+) de l'écran est signalée à l'interlocuteur.
+    -->
+    <uses-permission android:name="android.permission.DETECT_SCREEN_CAPTURE" />
+    <uses-permission android:name="android.permission.DETECT_SCREEN_RECORDING" />
+    <!--
         Réception en arrière-plan (si l'utilisateur l'active) : service de premier plan
         « messagerie », et notification neutre « Nouveau résultat disponible ».
     -->
