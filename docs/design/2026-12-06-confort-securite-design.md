@@ -58,6 +58,10 @@
   - « pas encore remis » après un jour ;
   - « non remis » après 7 jours, la durée de conservation des boîtes.
   - Pas dans les groupes : il n'y a pas d'accusé de réception par destinataire.
+- **Avis de l'équipe serveur** :
+  - un serveur sain ne réécrit ni ne tronque jamais un blob : un blob altéré sur une boîte de contact vient d'un nœud défaillant ou malveillant ;
+  - seules les réponses « en-têtes seulement » (E28) sont tronquées par construction ; elles ne servent qu'à compter les morceaux d'une pièce jointe et ne passent jamais par la réception des boîtes de contact ;
+  - la conservation est de 7 jours sur nos nœuds, mais la spécification en fait un maximum : un opérateur peut régler moins, et un message serait alors perdu avant la mention « non remis ».
 
 ## Alerte d'espionnage
 
