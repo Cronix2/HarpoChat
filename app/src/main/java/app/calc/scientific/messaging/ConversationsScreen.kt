@@ -75,7 +75,8 @@ fun ConversationsScreen(
     onAddContact: () -> Unit,
     onNewGroup: () -> Unit,
     onOpenSettings: () -> Unit,
-    onLock: () -> Unit
+    onLock: () -> Unit,
+    onOpenMedia: () -> Unit = {}
 ) {
     val threads by session.repo.summaries().collectAsStateWithLifecycle(initialValue = emptyList())
     var query by rememberSaveable { mutableStateOf("") }
@@ -99,7 +100,7 @@ fun ConversationsScreen(
             contentPadding = PaddingValues(bottom = 120.dp)
         ) {
             item(key = "header") {
-                Header(query, { query = it }, net, onLock, onOpenSettings, onNetwork = { showNetwork = true })
+                Header(query, { query = it }, net, onLock, onOpenSettings, onNetwork = { showNetwork = true }, onMedia = onOpenMedia)
             }
             if (requests.isNotEmpty()) {
                 item(key = "requests") { Box(Modifier.animateItem(Motion.soft(), Motion.soft(IntOffset.VisibilityThreshold), Motion.soft())) { RequestsBanner(requests.size, onAddContact) } }
@@ -166,7 +167,8 @@ private fun Header(
     net: NetworkStatus,
     onLock: () -> Unit,
     onSettings: () -> Unit,
-    onNetwork: () -> Unit
+    onNetwork: () -> Unit,
+    onMedia: () -> Unit
 ) {
     Column(
         Modifier.statusBarsPadding().padding(start = 20.dp, end = 12.dp, top = 16.dp, bottom = 8.dp),
@@ -174,6 +176,7 @@ private fun Header(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Conversations", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
+            IconAction(LineIcons.Image, "Médias", onMedia)
             IconAction(LineIcons.Lock, "Verrouiller", onLock)
             IconAction(LineIcons.Settings, "Réglages", onSettings)
         }

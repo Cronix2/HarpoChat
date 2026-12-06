@@ -83,7 +83,8 @@ fun ChatRoute(
     onAddContact: () -> Unit = {},
     onVideo: () -> Unit = {},
     onVideoGallery: () -> Unit = {},
-    onOpenVideo: (String) -> Unit = {}
+    onOpenVideo: (String) -> Unit = {},
+    onOpenMedia: () -> Unit = {}
 ) {
     val repo = session.repo
     val post = session.post
@@ -244,7 +245,9 @@ fun ChatRoute(
             ContactSheet(
                 t.title, t.verified,
                 onDismiss = { renaming = false },
-                onVerify = if (legacy) null else ({ renaming = false; onVerify() })
+                onVerify = if (legacy) null else ({ renaming = false; onVerify() }),
+                mediaCount = photoRows.size,
+                onMedia = { renaming = false; onOpenMedia() }
             ) { n ->
                 renaming = false
                 session.scope.launch { repo.renameThread(threadId, n) }
@@ -259,7 +262,15 @@ fun ChatRoute(
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ContactSheet(current: String, verified: Boolean, onDismiss: () -> Unit, onVerify: (() -> Unit)?, onRename: (String) -> Unit) {
+private fun ContactSheet(
+    current: String,
+    verified: Boolean,
+    onDismiss: () -> Unit,
+    onVerify: (() -> Unit)?,
+    mediaCount: Int,
+    onMedia: () -> Unit,
+    onRename: (String) -> Unit
+) {
     var draft by remember { mutableStateOf(current) }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Palette.Sheet) {
         Column(
@@ -287,6 +298,7 @@ private fun ContactSheet(current: String, verified: Boolean, onDismiss: () -> Un
             )
             PrimaryButton("Renommer", { onRename(draft.trim()) }, Modifier.fillMaxWidth(), enabled = draft.isNotBlank() && draft.trim() != current)
             if (onVerify != null) SecondaryButton(if (verified) "Code de sécurité" else "Vérifier le contact", onVerify, Modifier.fillMaxWidth(), icon = LineIcons.ShieldCheck)
+            SecondaryButton(if (mediaCount > 0) "Photos, vidéos et vocaux · $mediaCount" else "Photos, vidéos et vocaux", onMedia, Modifier.fillMaxWidth(), icon = LineIcons.Image)
         }
     }
 }

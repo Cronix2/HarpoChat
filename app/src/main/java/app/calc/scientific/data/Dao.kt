@@ -228,6 +228,20 @@ interface AttachmentDao {
     @Query("SELECT messageId, state, bucket, length, width, height, kind, durationMs, waveform FROM attachments WHERE threadId = :threadId")
     suspend fun metaForThread(threadId: String): List<AttachmentMeta>
 
+    /** Médias d'une conversation (galerie), du plus récent au plus ancien. */
+    @Query(
+        "SELECT a.messageId, a.threadId, a.kind, a.state, a.width, a.height, a.length, a.durationMs, m.time, m.sender = 'me' AS mine " +
+            "FROM attachments a JOIN messages m ON m.id = a.messageId WHERE a.threadId = :threadId ORDER BY m.time DESC"
+    )
+    fun mediaFlow(threadId: String): Flow<List<MediaItem>>
+
+    /** Médias de toutes les conversations (onglet global). */
+    @Query(
+        "SELECT a.messageId, a.threadId, a.kind, a.state, a.width, a.height, a.length, a.durationMs, m.time, m.sender = 'me' AS mine " +
+            "FROM attachments a JOIN messages m ON m.id = a.messageId ORDER BY m.time DESC"
+    )
+    fun allMediaFlow(): Flow<List<MediaItem>>
+
     @Query("SELECT messageId, state, bucket, length, width, height, kind, durationMs, waveform FROM attachments WHERE state = :state")
     suspend fun inState(state: Int): List<AttachmentMeta>
 

@@ -77,7 +77,7 @@ fun memberNames(group: GroupEntity, members: List<GroupMemberEntity>, contactTit
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GroupInfoScreen(session: Session, groupId: String, onBack: () -> Unit, onInvite: () -> Unit, onDissolved: () -> Unit) {
+fun GroupInfoScreen(session: Session, groupId: String, onBack: () -> Unit, onInvite: () -> Unit, onDissolved: () -> Unit, onOpenMedia: () -> Unit = {}) {
     val post = session.post
     val group by remember(groupId) { post.group(groupId) }.collectAsStateWithLifecycle(initialValue = null)
     val members by remember(groupId) { post.groupMembers(groupId) }.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -118,6 +118,7 @@ fun GroupInfoScreen(session: Session, groupId: String, onBack: () -> Unit, onInv
         ) {
             error?.let { Notice(it) }
             TransferPanel(g, names, refusal, canTakeOver, onAnswer = { yes -> act { post.answerGroupTransfer(groupId, yes) } })
+            SecondaryButton("Photos, vidéos et vocaux", onOpenMedia, Modifier.fillMaxWidth(), icon = LineIcons.Image)
             GroupLabel(if (active.size > 1) "${active.size} membres" else "1 membre")
             active.forEach { m ->
                 val name = names[m.rank].orEmpty()

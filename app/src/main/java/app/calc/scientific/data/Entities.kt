@@ -310,3 +310,17 @@ data class AttachmentMeta(
     val durationMs: Int = 0,
     val waveform: ByteArray? = null
 )
+
+/** Média d'une conversation pour la galerie : métadonnées seulement, jamais les octets. */
+data class MediaItem(
+    val messageId: String,
+    val threadId: String,
+    val kind: Int,
+    val state: Int,
+    val width: Int,
+    val height: Int,
+    val length: Int,
+    val durationMs: Int,
+    val time: Long,
+    val mine: Boolean
+)

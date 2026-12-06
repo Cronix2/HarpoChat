@@ -37,6 +37,7 @@ import androidx.navigation.navArgument
 import app.calc.scientific.messaging.AddContactScreen
 import app.calc.scientific.messaging.AttachmentPost
 import app.calc.scientific.messaging.ChatRoute
+import app.calc.scientific.messaging.MediaGalleryScreen
 import app.calc.scientific.messaging.ConversationsScreen
 import app.calc.scientific.messaging.GroupInfoScreen
 import app.calc.scientific.messaging.NewGroupScreen
@@ -67,6 +68,8 @@ private object Routes {
     const val VIDEO_CAMERA = "videocam/{threadId}"
     const val VIDEO = "video/{threadId}"
     const val PLAYER = "player/{messageId}"
+    const val MEDIA = "media"
+    const val THREAD_MEDIA = "media/{threadId}"
     fun chat(id: String) = "chat/$id"
     fun groupInvite(id: String) = "group/$id/invite"
     fun groupInfo(id: String) = "group/$id"
@@ -77,6 +80,7 @@ private object Routes {
     fun videoCamera(id: String) = "videocam/$id"
     fun video(id: String) = "video/$id"
     fun player(id: String) = "player/$id"
+    fun media(id: String) = "media/$id"
 }
 
 /**
@@ -144,8 +148,15 @@ fun PrivateNavHost(session: Session, appLock: AppLock) {
                 onAddContact = { nav.navigate(Routes.ADD) },
                 onNewGroup = { nav.navigate(Routes.NEW_GROUP) },
                 onOpenSettings = { nav.navigate(Routes.SETTINGS) },
-                onLock = appLock::lock
+                onLock = appLock::lock,
+                onOpenMedia = { nav.navigate(Routes.MEDIA) }
             )
+        }
+        composable(Routes.MEDIA) {
+            MediaGalleryScreen(session, null, onBack = { nav.popBackStack() }, onOpenVideo = { nav.navigate(Routes.player(it)) })
+        }
+        composable(Routes.THREAD_MEDIA, arguments = listOf(navArgument("threadId") { type = NavType.StringType })) { entry ->
+            MediaGalleryScreen(session, entry.arguments?.getString("threadId").orEmpty(), onBack = { nav.popBackStack() }, onOpenVideo = { nav.navigate(Routes.player(it)) })
         }
         composable(Routes.CHAT, arguments = listOf(navArgument("threadId") { type = NavType.StringType })) { entry ->
             ChatRoute(
@@ -160,7 +171,8 @@ fun PrivateNavHost(session: Session, appLock: AppLock) {
                 onAddContact = { nav.navigate(Routes.ADD) },
                 onVideo = { nav.navigate(Routes.videoCamera(entry.arguments?.getString("threadId").orEmpty())) },
                 onVideoGallery = { openVideoGallery(entry.arguments?.getString("threadId").orEmpty()) },
-                onOpenVideo = { id -> nav.navigate(Routes.player(id)) }
+                onOpenVideo = { id -> nav.navigate(Routes.player(id)) },
+                onOpenMedia = { nav.navigate(Routes.media(entry.arguments?.getString("threadId").orEmpty())) }
             )
         }
         composable(Routes.VIDEO_CAMERA, arguments = listOf(navArgument("threadId") { type = NavType.StringType })) { entry ->
@@ -248,6 +260,7 @@ fun PrivateNavHost(session: Session, appLock: AppLock) {
                 session, id,
                 onBack = { nav.popBackStack() },
                 onInvite = { nav.navigate(Routes.groupInvite(id)) },
+                onOpenMedia = { nav.navigate(Routes.media(id)) },
                 onDissolved = { nav.popBackStack() }
             )
         }
