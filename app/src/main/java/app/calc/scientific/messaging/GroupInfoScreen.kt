@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 package app.calc.scientific.messaging
 
+import androidx.compose.material3.rememberModalBottomSheetState
 import app.calc.scientific.ui.Avatars
 import app.calc.scientific.ui.AvatarArt
 import androidx.compose.foundation.background
@@ -176,13 +177,13 @@ fun GroupInfoScreen(session: Session, groupId: String, onBack: () -> Unit, onInv
     }
 
     if (renaming) {
-        ModalBottomSheet(onDismissRequest = { renaming = false }, containerColor = Palette.Sheet) {
+        ModalBottomSheet(onDismissRequest = { renaming = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Palette.Sheet) {
             RenameGroupSheet(thread?.title.orEmpty()) { n -> renaming = false; act { post.renameGroup(groupId, n) } }
         }
     }
 
     selected?.let { m ->
-        ModalBottomSheet(onDismissRequest = { selected = null }, containerColor = Palette.Sheet) {
+        ModalBottomSheet(onDismissRequest = { selected = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Palette.Sheet) {
             MemberSheet(
                 current = names[m.rank].orEmpty(),
                 localName = m.localName,

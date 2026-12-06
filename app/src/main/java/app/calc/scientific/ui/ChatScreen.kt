@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 package app.calc.scientific.ui
 
+import androidx.compose.material3.rememberModalBottomSheetState
 import app.calc.scientific.messaging.Integrity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -167,8 +168,12 @@ fun ChatScreen(
     val draft = field.text
     var showAttach by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
+    // Premier affichage des messages : en place d'un coup (ni fondu en cascade, ni défilement depuis le haut).
+    // Ensuite, chaque nouveau message arrive en fondu et la liste glisse jusqu'à lui.
+    var settled by remember { mutableStateOf(false) }
     LaunchedEffect(messages.size) {
-        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.size)
+        if (messages.isEmpty()) return@LaunchedEffect
+        if (settled) listState.animateScrollToItem(messages.size) else { listState.scrollToItem(messages.size); settled = true }
     }
 
     NoKeyboardLearning {
@@ -184,7 +189,7 @@ fun ChatScreen(
                 if (showTrust) item(key = "trust") { TrustLine(verified, onVerify) }
                 items(messages, key = { it.id }) { m ->
                     // Une bulle arrive en fondu et pousse les autres avec un léger ressort.
-                    Box(Modifier.animateItem(Motion.soft(), Motion.soft(IntOffset.VisibilityThreshold), Motion.soft())) {
+                    Box(if (settled) Modifier.animateItem(Motion.soft(), Motion.soft(IntOffset.VisibilityThreshold), Motion.soft()) else Modifier) {
                         if (m.sender.startsWith(SYSTEM_PREFIX)) {
                             SystemLine(systemText(m, title, authorOf), alert = m.text == Integrity.REJECTED)
                         } else {
@@ -518,7 +523,7 @@ private fun AttachSheet(
     onDismiss: () -> Unit, onCamera: (() -> Unit)?, onGallery: (() -> Unit)?, onVoice: (() -> Unit)?,
     onVideo: (() -> Unit)?, onVideoGallery: (() -> Unit)?
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Palette.Sheet) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Palette.Sheet) {
         Column(Modifier.navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Joindre", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = 8.dp))
             AttachRow(LineIcons.Camera, "Caméra", "Visages masqués avant l'envoi, rien n'est enregistré", onCamera)
@@ -581,7 +586,7 @@ private fun SystemLine(text: String, alert: Boolean = false) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MessageActions(mine: Boolean, onDismiss: () -> Unit, onDeleteForEveryone: (() -> Unit)?, onDeleteForMe: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Palette.Sheet) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Palette.Sheet) {
         Column(Modifier.navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Message", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = 4.dp))
             if (onDeleteForEveryone != null) {
