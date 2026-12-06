@@ -10,6 +10,10 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface ThreadDao {
+    /** Fils des contacts actuels (espace factice). */
+    @Query("SELECT threadId FROM peers WHERE peerIdentity IS NOT NULL")
+    suspend fun contactThreadIds(): List<String>
+
     /** Conversations triées par dernière activité, avec aperçu et non-lus. */
     @Query(
         """
@@ -68,6 +72,10 @@ interface ThreadDao {
 
 @Dao
 interface MessageDao {
+    /** Date du message le plus récent, tous fils confondus (espace factice). */
+    @Query("SELECT MAX(time) FROM messages")
+    suspend fun newestTime(): Long?
+
     /** Date du dernier message de [sender] dans le fil (lignes système de rejet). */
     @Query("SELECT MAX(time) FROM messages WHERE threadId = :threadId AND sender = :sender")
     suspend fun lastTimeFrom(threadId: String, sender: String): Long?

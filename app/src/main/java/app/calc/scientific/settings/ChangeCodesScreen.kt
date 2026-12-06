@@ -77,6 +77,13 @@ fun ChangeCodesScreen(appLock: AppLock, onBack: () -> Unit) {
             onDone = { duress ->
                 busy = true
                 scope.launch {
+                    // Un nouveau code ne peut pas reprendre le code leurre.
+                    if (appLock.collidesWithDecoy(secret) || appLock.collidesWithDecoy(duress)) {
+                        busy = false
+                        error = "Ce code est votre code leurre : choisissez-en un autre. Rien n'a été modifié."
+                        step = 0
+                        return@launch
+                    }
                     val ok = appLock.changePins(current, secret, duress)
                     busy = false
                     if (ok) done = true else {

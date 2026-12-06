@@ -484,6 +484,7 @@ class GroupOfficeTest {
 
     class FakeThreadDao : ThreadDao {
         val t = HashMap<String, ThreadEntity>()
+        override suspend fun contactThreadIds(): List<String> = emptyList()
         override fun summariesFlow(): Flow<List<ThreadSummary>> = MutableStateFlow(emptyList())
         override fun threadFlow(id: String): Flow<ThreadEntity?> = MutableStateFlow(t[id])
         override suspend fun insertIfAbsent(thread: ThreadEntity) { t.putIfAbsent(thread.id, thread) }

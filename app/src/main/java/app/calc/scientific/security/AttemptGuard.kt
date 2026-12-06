@@ -30,9 +30,9 @@ object AttemptGuard {
     }
 
     /** Code reconnu par le coffre : le secret, celui d'effacement, ou aucun. */
-    enum class Code { SECRET, DURESS, NONE }
+    enum class Code { SECRET, DURESS, DECOY, NONE }
 
-    enum class Verdict { OPEN, WIPE, FAIL, IGNORE }
+    enum class Verdict { OPEN, DECOY, WIPE, FAIL, IGNORE }
 
     /**
      * Suite à donner à un code vérifié. Le code d'effacement passe toujours, blocage ou non : sous la
@@ -43,6 +43,7 @@ object AttemptGuard {
         code == Code.DURESS -> Verdict.WIPE
         blocked -> Verdict.IGNORE
         code == Code.SECRET -> Verdict.OPEN
+        code == Code.DECOY -> Verdict.DECOY
         else -> Verdict.FAIL
     }
 

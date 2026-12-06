@@ -43,6 +43,8 @@ class ResultService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var mesh: MeshClient? = null
 
+    private val appLock by lazy { (application as CalcApp).appLock }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
@@ -60,13 +62,13 @@ class ResultService : Service() {
         val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING else 0
         ServiceCompat.startForeground(this, ID_ONGOING, ongoing, type)
 
-        val appLock = (application as CalcApp).appLock
         val drop = DropBox(this)
         scope.launch {
             appLock.state.collect { state ->
                 when (state) {
                     is LockState.Locked -> startLink(drop)
-                    is LockState.Unlocked -> stopLink()
+                    // Espace factice (code leurre) : la vraie réception continue, en silence.
+                    is LockState.Unlocked -> if (state.session.decoy) startLink(drop) else stopLink()
                     LockState.NeedsSetup -> { stopLink(); stopSelf() } // après un effacement
                 }
             }
@@ -89,7 +91,9 @@ class ResultService : Service() {
         ).also { m ->
             m.inbound = { box, blob ->
                 drop.append(box, blob)
-                notifyResult(this)
+                // Pas de « Nouveau résultat » pendant que l'espace factice est ouvert : il trahirait l'autre.
+                val s = appLock.state.value
+                if (!(s is LockState.Unlocked && s.session.decoy)) notifyResult(this)
             }
             m.setWatches(watches)
             m.start()
