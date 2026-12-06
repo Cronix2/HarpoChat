@@ -24,8 +24,8 @@ Le transfert du rôle d'administrateur a sa propre note (`2026-12-06-transfert-a
 - **Stockage** : le délai et la date du dernier déverrouillage, arrondie au jour, sont dans des préférences privées, hors de la base. Ils doivent rester lisibles app verrouillée.
 - **Contrôle** :
   - au lancement de l'app, avant la calculatrice ;
-  - au démarrage du téléphone ;
   - par une tâche `JobScheduler` quotidienne, gardée après redémarrage.
+  - Pas au démarrage du téléphone : l'horloge n'y est pas toujours synchronisée, et une date fausse pourrait déclencher un effacement à tort.
 - **Effacement** : le même que le code d'effacement, silencieux. L'app se présente ensuite comme neuve.
 - **Effacement complet** : il supprime désormais toutes les bases et tous les fichiers de préférences, plus seulement les nôtres.
   - L'essai réel a montré que l'ancien scanner de Google avait laissé un identifiant d'installation stable et une base d'événements, qui survivaient à l'effacement.
@@ -34,6 +34,7 @@ Le transfert du rôle d'administrateur a sa propre note (`2026-12-06-transfert-a
 ## Réception app verrouillée
 
 - **Démarrage du téléphone** : la réception en arrière-plan repart seule si elle est activée (`BOOT_COMPLETED`, permission normale).
+- **Transfert d'administrateur, limite** : la génération du nouvel administrateur arrivée avant le transfert signé est mise de côté en mémoire. Si l'app se verrouille entre les deux, ce membre attendra la génération suivante.
 - **Économie de batterie** : la ligne « Réception plus fiable » demande l'exclusion du mode Doze, et affiche l'état actuel.
 - **Temps réel après verrouillage** (diagnostic de l'équipe serveur) :
   - le lien d'arrière-plan garde le débit de premier plan pendant 45 s, le temps du rattrapage et des abonnements, puis passe à 0,1 trame/s ;
