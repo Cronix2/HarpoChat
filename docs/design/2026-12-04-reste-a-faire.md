@@ -50,29 +50,11 @@
 
 ## À faire
 
-### 0. Lots décidés le 2026-12-06 (après l'évaluation de l'app)
+### 0. Version 1.1 (note `2026-12-06-v1.1-design.md`)
 
-Dans cet ordre, un lot par PR :
-1. **Conversation**, inspirée de WhatsApp et de Discord :
-   - coches d'état (envoyé, remis, lu) ;
-   - séparateurs de date ;
-   - glisser un message vers la gauche pour ses infos (date, heure, état), vers la droite pour y répondre ;
-   - réponse citée, mise en forme (gras, italique, souligné, barré, surligné, citation) ;
-   - spoilers sur du texte, une image, une vidéo ou un vocal.
-2. **Apparence** :
-   - thème clair ;
-   - refonte complète des réglages et de la fiche du contact (moins de texte) ;
-   - accessibilité : descriptions pour TalkBack, affichage correct avec la plus grande taille de police.
-3. **Vidéo sur la carte graphique** :
-   - traitement des images par OpenGL ;
-   - un seul décodage ;
-   - débit estimé pour éviter le second encodage.
-   - Aucun visage ne doit rester visible.
-4. **Listes de diffusion** : un message envoyé séparément à plusieurs contacts, qui ne se voient pas. Un média n'est déposé qu'une fois, la même clé part à chacun (conseil de l'équipe serveur).
-5. **Chiffrement regroupé dans le noyau** (corekit v0.6.0, avec l'équipe serveur) :
-   - appairage, enveloppes des contacts et des groupes, bourrage ;
-   - par des opérations de haut niveau (choix du porteur du projet), formats inchangés octet pour octet ;
-   - Bouncy Castle quitte l'app.
+Faits : conversation (coches, séparateurs de jour, glissements, réponse, mise en forme, spoilers), thème clair, refonte des réglages et de la fiche du contact, accessibilité, vidéo sur la carte graphique en un seul décodage, listes de diffusion.
+
+Reste : basculer le chiffrement de l'app sur corekit v0.6.0 dès la publication du tag (formats et vecteurs prêts, vérifiés côté serveur).
 
 Restent aussi des points qui dépendent d'autres personnes ou d'un choix futur.
 
@@ -87,7 +69,7 @@ Restent aussi des points qui dépendent d'autres personnes ou d'un choix futur.
 ### 2. Essais sur de vrais téléphones
 
 - Faits par le porteur du projet, y compris sur GrapheneOS (Android sans services Google) : l'app y fonctionne.
-- Reste à essayer : la diffusion, une fois construite.
+- Reste à essayer sur de vrais téléphones : la diffusion, la vidéo sur la carte graphique (durée réelle), le thème clair.
 
 ### 3. Limites connues, documentées
 
