@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 package app.calc.scientific.security
 
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -45,12 +47,13 @@ class DropBox(context: Context) {
     @Synchronized
     fun loadWatches(): List<Watch> = readSealed(index)?.let(WatchCodec::decode) ?: emptyList()
 
-    /** Range un blob reçu pendant le verrouillage. */
+    /** Range un blob reçu pendant le verrouillage, et le signale à une session ouverte entre-temps. */
     @Synchronized
     fun append(box: ByteArray, blob: ByteArray) {
         dir.mkdirs()
         val name = ByteArray(12).also { rng.nextBytes(it) }.joinToString("") { "%02x".format(it) }
         writeSealed(File(dir, name), box + blob)
+        appended.tryEmit(Unit)
     }
 
     /** Blobs en attente, du plus ancien au plus récent. À supprimer avec [delete] une fois traités. */
@@ -103,6 +106,12 @@ class DropBox(context: Context) {
     }
 
     companion object {
+        /**
+         * Un blob vient d'être rangé. Le service d'arrière-plan peut encore en ranger un juste après le
+         * déverrouillage, quand la session a déjà vidé la boîte : elle la revide à ce signal.
+         */
+        val appended = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
         private const val ALIAS = "calc_cfg_k2"
     }
 }

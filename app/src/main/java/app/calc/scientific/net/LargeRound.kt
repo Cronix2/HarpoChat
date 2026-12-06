@@ -18,10 +18,16 @@ class LargeRound(val surbs: Int, private val onBlob: (blob: ByteArray, id: ByteA
     private var replies = 0
     private var bestRank = -1
     @Volatile var cursor: ByteArray? = null; private set
+    /** La dernière réponse annonce une suite (relève à reprendre après [cursor]). */
+    @Volatile var more = false; private set
+    /** Au moins une réponse est revenue. */
+    @Volatile var answered = false; private set
 
     /** Réponse revenue sur le SURB de rang [rank] (0 = premier de la liste). */
     @Synchronized
     fun reply(rank: Int, blobs: List<Pair<ByteArray, ByteArray>>, more: Boolean) {
+        answered = true
+        this.more = more
         blobs.forEach { (b, id) -> runCatching { onBlob(b, id) } }
         if (blobs.isNotEmpty() && rank > bestRank) { bestRank = rank; cursor = blobs.last().second }
         if (++replies >= surbs || !more) done.complete(Unit)

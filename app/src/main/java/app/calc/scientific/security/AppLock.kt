@@ -10,6 +10,8 @@ import app.calc.scientific.e2e.Crypto
 import app.calc.scientific.messaging.PostOffice
 import app.calc.scientific.net.MeshClient
 import kotlinx.coroutines.CoroutineScope
+import android.util.Log
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -25,6 +27,12 @@ import app.calc.scientific.media.FaceDetector
 import app.calc.scientific.media.PhotoDraft
 import app.calc.scientific.media.Face
 import app.calc.scientific.media.video.VideoDraft
+
+/**
+ * Erreur non rattrapée d'une tâche de session (envoi, relève, action de groupe) : journalisée et
+ * ignorée. Sans ce garde-fou, une session fermée au verrouillage en pleine tâche ferait planter l'app.
+ */
+private val SESSION_ERRORS = CoroutineExceptionHandler { _, t -> Log.w("calc.session", "tâche de session : ${t.message}") }
 
 /** Une session déverrouillée : la base ouverte et ce qui en dépend. Fermée au verrouillage. */
 class Session internal constructor(
@@ -133,9 +141,10 @@ class AppLock(
                     AppDatabase.open(context, r.dbKey).also { it.openHelper.writableDatabase }
                 }
                 _state.value = LockState.Unlocked(
-                    Session(context, db, r.dbKey, CoroutineScope(SupervisorJob() + Dispatchers.IO), dropBox)
+                    Session(context, db, r.dbKey, CoroutineScope(SupervisorJob() + Dispatchers.IO + SESSION_ERRORS), dropBox)
                 )
                 ResultService.clearResult(context)
+                Inactivity.recordUnlock(context)
                 AttemptOutcome.UNLOCKED
             }
             Vault.UnlockResult.Duress -> {
@@ -180,6 +189,17 @@ class AppLock(
         externalActivityInFlight = inFlight
     }
 
+    /**
+     * Effacement après une longue inactivité, si l'option est active et le délai dépassé : même
+     * destruction que le code d'effacement, silencieuse. Rend vrai si tout a été effacé.
+     */
+    fun wipeIfInactive(): Boolean {
+        if (!vault.isConfigured() || !Inactivity.shouldWipe(context)) return false
+        wipeEverything()
+        _state.value = LockState.NeedsSetup
+        return true
+    }
+
     /** Après effacement, l'app redevient vierge : au prochain démarrage → configuration. */
     fun isConfigured() = vault.isConfigured()
 
@@ -189,12 +209,17 @@ class AppLock(
         BackgroundPrefs.setEnabled(context, false)
         dropBox.wipe()
         vault.wipe()
+        Inactivity.clear(context)
         wipeFiles()
     }
 
     private fun wipeFiles() {
+        // Toutes les bases (la nôtre et celles d'éventuelles bibliothèques), puis tous les fichiers privés.
         context.deleteDatabase(AppDatabase.FILE_NAME)
+        context.databaseList().forEach { context.deleteDatabase(it) }
         listOf(context.filesDir, context.cacheDir, context.noBackupFilesDir, context.codeCacheDir)
             .forEach { dir -> dir.listFiles()?.forEach(File::deleteRecursively) }
+        // Préférences : déjà vidées (coffre, réception, inactivité) ; leurs fichiers disparaissent aussi.
+        File(context.applicationInfo.dataDir, "shared_prefs").listFiles()?.forEach(File::delete)
     }
 }

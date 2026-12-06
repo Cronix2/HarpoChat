@@ -60,6 +60,8 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) setRecentsScreenshotEnabled(false)
 
         val appLock = (application as CalcApp).appLock
+        // Longue inactivité (option) : tout est effacé avant même d'afficher la calculatrice.
+        appLock.wipeIfInactive()
         // Réception en arrière-plan, si l'utilisateur l'a activée (démarrée depuis l'écran, comme l'exige Android).
         if (BackgroundPrefs.isEnabled(this) && appLock.isConfigured()) ResultService.start(this)
         setContent {

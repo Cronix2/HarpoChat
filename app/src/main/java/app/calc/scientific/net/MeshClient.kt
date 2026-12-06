@@ -10,6 +10,7 @@ import org.corekit.FfiRoute
 import org.corekit.FfiSizeClass
 import org.corekit.buildDrop
 import org.corekit.buildForward
+import org.corekit.attachmentChunkIndex
 import org.corekit.buildLoopPacket
 import org.corekit.coverRateBody
 import org.corekit.forwardRoute
@@ -62,7 +63,11 @@ class MeshClient(
     /** Débit du trafic montant (vrais paquets et leurres). */
     private val upRateHz: Double = CoverSchedule.UP_RATE_FOREGROUND_HZ,
     /** Une moitié des leurres sont des loops ; sinon, tous des drops. */
-    private val loopCover: Boolean = true
+    private val loopCover: Boolean = true,
+    /** Durée pendant laquelle le débit de premier plan est gardé au démarrage du lien (arrière-plan). */
+    private val warmupMs: Long = 0,
+    /** Rafraîchir l'annuaire périodiquement (pas app verrouillée : rien ne doit revenir sauf les PUSH). */
+    private val refreshDirectory: Boolean = true
 ) : LargeTransport {
     /** Silence au-delà duquel le lien est jugé mort : 8 intervalles moyens, 20 s au moins. */
     private val silenceLimitMs = maxOf(20_000L, (8_000 / downRateHz).toLong())
@@ -168,11 +173,17 @@ class MeshClient(
     private suspend fun runLink(l: NodeLink, rootIds: List<ByteArray>): Nothing = coroutineScope {
         Log.d(TAG, "lien établi vers ${l.endpoint}, débits $downRateHz / $upRateHz")
         val inbox = randomBytes(32u)
+        // Débit en tout premier (juste après l'inscription), puis annuaire et abonnements, pendant la fenêtre rapide.
+        warmUntil = System.currentTimeMillis() + warmupMs
         l.send(FfiFrameKind.REGISTER_INBOX, inbox)
         l.send(FfiFrameKind.COVER_RATE, coverRateBody(currentDownRate()))
         l.send(FfiFrameKind.DIRECTORY_REQ, ByteArray(0))
         directoryAt = System.currentTimeMillis()
         publish(l)
+        if (warmupMs > 0) launch {
+            delay(warmupMs)
+            l.send(FfiFrameKind.COVER_RATE, coverRateBody(currentDownRate()))
+        }
 
         launch { uplink(l, inbox) }
         launch { largeUplink(l) }
@@ -265,6 +276,29 @@ class MeshClient(
     /** Débit du flux LARGE : réduit tant qu'un média de 4 Mio est en cours de dépôt. */
     private fun largeRateHz(): Double = CoverSchedule.largeRate(slowPuts.get())
 
+    override suspend fun presentChunks(box: ByteArray, epoch: Long): Set<Int>? {
+        boost(+1)
+        try {
+            val replicas = mailboxes.replicasOf(box, epoch.toUInt()).orEmpty()
+            if (replicas.isEmpty()) return null
+            val present = HashSet<Int>()
+            for (replica in replicas) {
+                var after: ByteArray? = null
+                do {
+                    val round = LargeRound(HEAD_SURBS) { head, _ -> runCatching { present += attachmentChunkIndex(head).toInt() } }
+                    mailboxes.fetchHead(box, epoch.toUInt(), replica, after, round)
+                    withTimeoutOrNull(HEAD_TIMEOUT_MS) { round.done.await() }
+                    // Aucune réponse : nœud antérieur à v0.5.0 (il ignore la requête). Repli sur la relève complète.
+                    if (!round.answered) return null
+                    after = round.cursor
+                } while (round.more && after != null)
+            }
+            return present
+        } finally {
+            boost(-1)
+        }
+    }
+
     override suspend fun fetchLarge(box: ByteArray, epoch: Long, collector: ChunkCollector, onProgress: (Int) -> Unit): Boolean {
         boost(+1)
         try {
@@ -308,7 +342,10 @@ class MeshClient(
         if ((before == 0) != (after == 0)) link?.send(FfiFrameKind.COVER_RATE, coverRateBody(currentDownRate()))
     }
 
-    private fun currentDownRate(): Double = if (boosts.get() > 0) maxOf(downRateHz, LARGE_DOWN_RATE_HZ) else downRateHz
+    @Volatile private var warmUntil = 0L
+
+    private fun currentDownRate(): Double =
+        CoverSchedule.downRate(downRateHz, LARGE_DOWN_RATE_HZ, boosts.get() > 0, System.currentTimeMillis(), warmUntil)
 
     /** Vivacité du lien, pertes des loops, rafraîchissement de l'annuaire. */
     private suspend fun watchdog(l: NodeLink) {
@@ -318,7 +355,7 @@ class MeshClient(
             if (now - l.lastRxAt > silenceLimitMs) throw LinkException("le nœud ne répond plus")
             loops.expire(now)
             mailboxes.tick(now)
-            if (now - directoryAt > DIRECTORY_REFRESH_MS) { directoryWanted = true; directoryAt = now }
+            if (refreshDirectory && now - directoryAt > DIRECTORY_REFRESH_MS) { directoryWanted = true; directoryAt = now }
             publish(l)
         }
     }
@@ -421,6 +458,9 @@ class MeshClient(
         const val MAX_BACKOFF_MS = 60_000L
         /** Flux LARGE : paquets par seconde en moyenne (la passerelle en admet 50). */
         const val LARGE_RATE_HZ = CoverSchedule.LARGE_RATE_HZ
+        /** SURB d'une relève d'en-têtes : un média de 4 Mio (132 morceaux) revient en 3 réponses. */
+        const val HEAD_SURBS = 3
+        const val HEAD_TIMEOUT_MS = 20_000L
         /** Débit des médias de 4 Mio : les liens entre nœuds n'émettent que 10 trames/s pour tout le monde. */
         const val LARGE_SLOW_HZ = CoverSchedule.LARGE_SLOW_HZ
         /** Débit descendant demandé pendant une relève LARGE (plafond de la passerelle). */

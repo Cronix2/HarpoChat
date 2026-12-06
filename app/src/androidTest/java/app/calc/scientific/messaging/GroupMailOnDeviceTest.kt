@@ -227,6 +227,30 @@ class GroupMailOnDeviceTest {
         assertNull(runBlocking { mails[0].receive(id, secret, 1, forged.single()) })
     }
 
+    @Test fun transfert_publie_et_lu_par_les_membres() {
+        // L'administrateur (rang 0) cède le rôle au rang 1 : le transfert signé part dans la boîte.
+        val blob = runBlocking { mails[0].transfer(id, 1) }
+        assertEquals(1, blob.size)
+        for (member in 1..2) {
+            assertEquals(GroupMail.Event.Transferred(0, 1), runBlocking { mails[member].receive(id, secret, 1, blob.single()) })
+        }
+        // Un transfert signé par un simple membre est lu (signature valide) mais vient du mauvais rang :
+        // c'est GroupOffice qui le refuse (rang signataire différent de l'administrateur).
+        val fromMember = runBlocking { mails[2].transfer(id, 1) }
+        assertEquals(GroupMail.Event.Transferred(2, 1), runBlocking { mails[1].receive(id, secret, 1, fromMember.single()) })
+    }
+
+    @Test fun un_ancien_administrateur_peut_partir() {
+        // Après un transfert, l'ancien administrateur (rang 0) est un membre comme un autre.
+        runBlocking {
+            val g = dbs[0].groupDao().group(id)!!
+            dbs[0].groupDao().upsertGroup(GroupEntity(id, isAdmin = false, adminThreadId = "nouvel-admin", myRank = 0, signingSeed = seeds[0],
+                generation = 1, secret = secret, prevSecret = null, prevUntil = null, nextRank = 3, state = GROUP_ACTIVE, createdAt = g.createdAt, adminRank = 1))
+        }
+        val blob = runBlocking { mails[0].leave(id) }
+        assertEquals(GroupMail.Event.Left(0), runBlocking { mails[1].receive(id, secret, 1, blob.single()) })
+    }
+
     @Test fun taille_max_verifiee_avec_le_noyau() {
         val max = "a".repeat(GroupEnvelope.MAX_TEXT_BYTES)
         val plain = AppMessage.encode(text(max)).size

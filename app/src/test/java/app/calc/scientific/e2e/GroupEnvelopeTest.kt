@@ -89,4 +89,26 @@ class GroupEnvelopeTest {
         assertEquals(1400, blob.size)
         assertEquals(AppMessage.MAX_TEXT_BYTES, GroupEnvelope.MAX_TEXT_BYTES)
     }
+
+    @Test fun transfert_signe_par_l_administrateur() {
+        val gid = Crypto.random(16)
+        val admin = Crypto.random(32)
+        val keys = mapOf(0 to Crypto.ed25519Public(admin), 1 to Crypto.ed25519Public(Crypto.random(32)))
+        val content = GroupEnvelope.transferContent(gid, 4, signerRank = 0, newRank = 1, signingSeed = admin)
+        assertEquals(0 to 1, GroupEnvelope.openTransfer(gid, 4, content) { keys[it] })
+    }
+
+    @Test fun transfert_falsifie_refuse() {
+        val gid = Crypto.random(16)
+        val admin = Crypto.random(32)
+        val other = Crypto.random(32)
+        val keys = mapOf(0 to Crypto.ed25519Public(admin), 1 to Crypto.ed25519Public(other))
+        // Signé par un autre que le rang annoncé.
+        assertNull(GroupEnvelope.openTransfer(gid, 4, GroupEnvelope.transferContent(gid, 4, 0, 1, other)) { keys[it] })
+        // Nouveau rang modifié après signature.
+        val ok = GroupEnvelope.transferContent(gid, 4, 0, 1, admin)
+        assertNull(GroupEnvelope.openTransfer(gid, 4, ok.copyOf().also { it[1] = 2 }) { keys[it] })
+        // Rejoué dans une autre génération.
+        assertNull(GroupEnvelope.openTransfer(gid, 5, ok) { keys[it] })
+    }
 }

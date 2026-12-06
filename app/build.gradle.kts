@@ -89,7 +89,11 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Architectures fournies par le noyau harpochat-core : les autres (mips, x86 32 bits,
         // apportées par JNA ou SQLCipher) planteraient au premier appel réseau.
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
+        // `-Pabi=arm64` : APK réduit aux téléphones 64 bits récents (environ la moitié du poids).
+        ndk {
+            abiFilters += if (project.findProperty("abi") == "arm64") listOf("arm64-v8a")
+            else listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+        }
     }
 
     // Signature de release fournie par la CI (secrets GitHub) : jamais de clé dans le dépôt.

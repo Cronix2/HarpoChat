@@ -86,4 +86,15 @@ class NetLogicTest {
         assertEquals(5.0, CoverSchedule.largeRate(slowPending = 1), 0.0)
         assertEquals(5.0, CoverSchedule.largeRate(slowPending = 3), 0.0)
     }
+
+    @Test fun apres_le_verrouillage_le_debit_reste_rapide_puis_baisse() {
+        // Service d'arrière-plan : 0,1/s, mais 1/s pendant la fenêtre de démarrage (rattrapage, abonnements).
+        assertEquals(1.0, CoverSchedule.downRate(0.1, 4.0, boosted = false, nowMs = 10_000, warmUntilMs = 45_000), 0.0)
+        assertEquals(0.1, CoverSchedule.downRate(0.1, 4.0, boosted = false, nowMs = 45_000, warmUntilMs = 45_000), 0.0)
+        // Une relève de pièce jointe l'emporte toujours.
+        assertEquals(4.0, CoverSchedule.downRate(0.1, 4.0, boosted = true, nowMs = 100_000, warmUntilMs = 45_000), 0.0)
+        // Premier plan : jamais en dessous de son débit.
+        assertEquals(1.0, CoverSchedule.downRate(1.0, 4.0, boosted = false, nowMs = 0, warmUntilMs = 0), 0.0)
+        assertEquals(45_000L, CoverSchedule.BACKGROUND_WARMUP_MS)
+    }
 }

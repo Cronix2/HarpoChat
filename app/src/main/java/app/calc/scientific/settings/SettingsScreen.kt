@@ -2,6 +2,12 @@
 package app.calc.scientific.settings
 
 import android.Manifest
+import android.provider.Settings
+import android.os.PowerManager
+import androidx.core.net.toUri
+import android.content.Intent
+import android.content.Context
+import android.annotation.SuppressLint
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -34,7 +40,9 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -49,6 +57,8 @@ import app.calc.scientific.BuildConfig
 import app.calc.scientific.data.ChatRepository
 import app.calc.scientific.data.DemoData
 import app.calc.scientific.bg.BackgroundPrefs
+import app.calc.scientific.messaging.ReadReceipts
+import app.calc.scientific.security.Inactivity
 import app.calc.scientific.bg.ResultService
 import app.calc.scientific.data.EphemeralChoice
 import app.calc.scientific.security.AppLock
@@ -73,8 +83,19 @@ fun SettingsScreen(session: Session, appLock: AppLock, onBack: () -> Unit, onCha
     val defaultTtl by repo.settingFlow(ChatRepository.KEY_DEFAULT_EPHEMERAL).collectAsStateWithLifecycle(initialValue = null)
     var confirmWipe by remember { mutableStateOf(false) }
     var ttlMenu by remember { mutableStateOf(false) }
+    var readReceipts by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { readReceipts = ReadReceipts.enabled(session.db) }
     val ctx = LocalContext.current
+    var inactivityDays by remember { mutableIntStateOf(Inactivity.days(ctx)) }
+    var inactivityMenu by remember { mutableStateOf(false) }
     var background by remember { mutableStateOf(BackgroundPrefs.isEnabled(ctx)) }
+    // Économie de batterie (mode Doze) : l'exclusion rend la réception app verrouillée plus fiable.
+    val power = remember { ctx.getSystemService(PowerManager::class.java) }
+    var unrestricted by remember { mutableStateOf(power.isIgnoringBatteryOptimizations(ctx.packageName)) }
+    val askBattery = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        appLock.expectExternalActivity(false)
+        unrestricted = power.isIgnoringBatteryOptimizations(ctx.packageName)
+    }
     // La demande de permission s'affiche par-dessus l'app : pas de verrouillage pendant ce temps.
     val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         appLock.expectExternalActivity(false)
@@ -127,9 +148,37 @@ fun SettingsScreen(session: Session, appLock: AppLock, onBack: () -> Unit, onCha
 
             Group("Codes") {
                 SettingRow("Code secret et code d'effacement", "Modifier", onClick = onChangeCodes)
+                Box {
+                    SettingRow(
+                        "Effacer après une longue inactivité",
+                        if (inactivityDays == 0) "Désactivé" else "$inactivityDays jours",
+                        onClick = { inactivityMenu = true }
+                    )
+                    DropdownMenu(expanded = inactivityMenu, onDismissRequest = { inactivityMenu = false }, containerColor = Palette.Sheet) {
+                        Inactivity.CHOICES.forEach { d ->
+                            DropdownMenuItem(text = { Text(if (d == 0) "Désactivé" else "$d jours sans ouvrir l'espace privé") }, onClick = {
+                                inactivityMenu = false
+                                inactivityDays = d
+                                Inactivity.setDays(ctx, d)
+                            })
+                        }
+                    }
+                }
             }
+            Text(
+                "Si l'espace privé n'est pas ouvert pendant ce délai, tout est effacé en silence, comme avec le code d'effacement. Le décompte repart à chaque ouverture.",
+                style = MaterialTheme.typography.bodySmall, color = Palette.Faint, modifier = Modifier.padding(horizontal = 4.dp)
+            )
             Group("Réception") {
                 SettingRow("Réception en arrière-plan", if (background) "Activée" else "Désactivée", onClick = ::toggleBackground)
+                if (background) {
+                    SettingRow("Réception plus fiable", if (unrestricted) "Activée" else "À autoriser", onClick = {
+                        if (!unrestricted) {
+                            appLock.expectExternalActivity(true)
+                            askBattery.launch(batteryIntent(ctx))
+                        }
+                    })
+                }
             }
             Text(
                 if (background)
@@ -154,7 +203,16 @@ fun SettingsScreen(session: Session, appLock: AppLock, onBack: () -> Unit, onCha
                         }
                     }
                 }
+                SettingRow("Accusés de lecture", if (readReceipts) "Activés" else "Désactivés", onClick = {
+                    readReceipts = !readReceipts
+                    val on = readReceipts
+                    scope.launch(Dispatchers.IO) { ReadReceipts.setEnabled(session.db, on) }
+                })
             }
+            Text(
+                "Activés, vos contacts voient « lu » quand vous ouvrez leurs messages, et vous voyez le leur. Désactivés, ni l'un ni l'autre : personne ne sait quand vous lisez.",
+                style = MaterialTheme.typography.bodySmall, color = Palette.Faint, modifier = Modifier.padding(horizontal = 4.dp)
+            )
 
             if (BuildConfig.DEBUG) {
                 Group("Démonstration (build debug)") {
@@ -222,3 +280,12 @@ private fun WipeSheet(onDismiss: () -> Unit, onConfirm: () -> Unit) {
         }
     }
 }
+
+/**
+ * Demande d'exclusion de l'économie de batterie. L'app n'est pas distribuée par une boutique : la
+ * demande directe est permise, et elle n'est faite qu'à la demande de l'utilisateur.
+ */
+@SuppressLint("BatteryLife")
+private fun batteryIntent(ctx: Context) =
+    Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, "package:${ctx.packageName}".toUri())
+

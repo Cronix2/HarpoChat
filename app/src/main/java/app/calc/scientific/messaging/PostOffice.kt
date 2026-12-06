@@ -38,6 +38,8 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.Mutex
 import org.corekit.FfiException
 import java.util.concurrent.ConcurrentHashMap
 
@@ -134,7 +136,12 @@ class PostOffice(
                 mesh.setWatches(watches)
                 // Liste lisible app verrouillée, pour la réception en arrière-plan (secrets de relève seulement).
                 runCatching { dropBox.saveWatches(watches) }
-                if (!drained) { drained = true; drainDropBox() }
+                if (!drained) {
+                    drained = true
+                    drainDropBox()
+                    // Rangé par le service d'arrière-plan après ce premier passage : traité aussitôt.
+                    scope.launch { DropBox.appended.collect { drainDropBox() } }
+                }
                 toAnnounce.forEach { announce(it) }
             }
         }
@@ -267,6 +274,36 @@ class PostOffice(
     suspend fun setGroupTtl(groupId: String, seconds: Long) = control { groups.setTtl(groupId, seconds) }
 
     /** Je quitte le groupe : mon départ signé part dans la boîte, puis le groupe n'est plus surveillé. */
+    /**
+     * Conversation affichée : ses messages reçus passent à « lu ». Pour un contact Olm, et si
+     * l'utilisateur l'a choisi, un accusé de lecture part (jamais dans un groupe).
+     */
+    suspend fun markRead(threadId: String) {
+        val contact = threads.thread(threadId)?.kind != THREAD_GROUP && pairing.peer(threadId)?.peerIdentity != null
+        if (!contact) return repo.markThreadRead(threadId)
+        val ids = ReadReceipts.markRead(db, threadId)
+        ids.chunked(AppMessage.Read.MAX_IDS).forEach { sendAppMessage(threadId, null, AppMessage.Read(it)) }
+    }
+
+    /** Propose le rôle d'administrateur au membre [rank] (un de mes contacts). */
+    suspend fun offerGroupTransfer(groupId: String, rank: Int) = control { groups.offerTransfer(groupId, rank) }
+
+    /** Réponse à une offre du rôle d'administrateur. */
+    suspend fun answerGroupTransfer(groupId: String, accept: Boolean) = control { groups.answerTransfer(groupId, accept) }
+
+    suspend fun groupTransferOffered(groupId: String) = groups.transferOffered(groupId)
+    suspend fun canTakeOverGroup(groupId: String) = groups.canTakeOver(groupId)
+    fun lastGroupTransferRefusal(groupId: String) = groups.lastRefusal(groupId)
+
+    /** Transferts acceptés : le transfert signé part dans la boîte du groupe. À appeler dans [Ratchets.use]. */
+    private suspend fun publishTransfers() {
+        for ((groupId, newRank) in groups.takeTransfers()) {
+            val g = groupDao.group(groupId) ?: continue
+            val box = GroupEnvelope.keys(g.id.unhex(), g.secret).box
+            groupMail.transfer(groupId, newRank).forEach { queue(box, it, null) }
+        }
+    }
+
     suspend fun leaveGroup(groupId: String) {
         ratchets.use {
             db.withTransaction {
@@ -449,6 +486,8 @@ class PostOffice(
                         val event = groupMail.receive(route.groupId, route.secret, route.generation, blob)
                         // Départ d'un membre : marqué parti ; l'administrateur crée une génération sans lui.
                         if (event is GroupMail.Event.Left) dispatch(groups.onMemberLeft(route.groupId, event.rank))
+                        // Transfert du rôle : le nouvel administrateur crée aussitôt une génération.
+                        if (event is GroupMail.Event.Transferred) dispatch(groups.onTransferred(route.groupId, event.signer, event.newRank))
                     }
                 }
             }
@@ -519,7 +558,8 @@ class PostOffice(
      * d'une nouvelle session ouverte par le contact : elle remplace alors l'ancienne.
      */
     private suspend fun Ratchets.decrypt(peer: PeerEntity, type: Int, body: ByteArray): ByteArray? {
-        val s = session(peer.threadId) ?: return null
+        // Session absente (base en cours de fermeture…) : pas d'acquittement, le blob reviendra.
+        val s = session(peer.threadId) ?: throw IllegalStateException("session Olm absente")
         try {
             return s.decrypt(type.toUByte(), body).also { saveSession(peer.threadId) }
         } catch (t: FfiException) {
@@ -562,12 +602,18 @@ class PostOffice(
                 queue(peer.boxOut, seal(peer, AppMessage.Receipt(listOf(m.id))), null)
             }
             is AppMessage.Receipt -> m.ids.forEach { messages.raiseStatus(it.hex(), MessageStatus.DELIVERED.code) }
-            else -> if (groups.isGroupControl(m)) dispatch(groups.onControl(peer.threadId, m))
+            is AppMessage.Read -> ReadReceipts.apply(db, m.ids)
+            else -> if (groups.isGroupControl(m)) {
+                dispatch(groups.onControl(peer.threadId, m))
+                publishTransfers()
+            }
         }
     }
 
     /** Courrier reçu pendant le verrouillage, rangé tel quel (chiffré) : on le traite maintenant. */
-    private suspend fun drainDropBox() {
+    private val drainLock = Mutex()
+
+    private suspend fun drainDropBox() = drainLock.withLock {
         for (e in dropBox.pending()) {
             try {
                 onBlob(e.box, e.blob)

@@ -21,6 +21,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,6 +50,7 @@ import app.calc.scientific.ui.bouncyClickable
 import app.calc.scientific.ui.Chip
 import app.calc.scientific.ui.GroupLabel
 import app.calc.scientific.ui.PrimaryButton
+import app.calc.scientific.ui.MintPanel
 import app.calc.scientific.ui.ScreenHeader
 import app.calc.scientific.ui.SecondaryButton
 import app.calc.scientific.ui.theme.LineIcons
@@ -86,13 +88,26 @@ fun GroupInfoScreen(session: Session, groupId: String, onBack: () -> Unit, onInv
     var confirmDissolve by remember { mutableStateOf(false) }
     var confirmLeave by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
+    // Dernière action qui n'a pas abouti : affichée dans la page.
+    var error by remember { mutableStateOf<String?>(null) }
     val ui = rememberCoroutineScope()
+    fun act(then: () -> Unit = {}, block: suspend () -> Unit) {
+        error = null
+        ui.launch { error = actionError(block); if (error == null) then() }
+    }
 
     val g = group ?: return Column(Modifier.fillMaxSize().background(Palette.Ink)) { ScreenHeader("Groupe", onBack) }
     val active = members.filter { !it.left }
     val titles = remember(summaries) { summaries.associate { it.id to it.title } }
     val names = remember(g, members, titles) { memberNames(g, active, titles) }
     val admin = g.isAdmin && g.state == GROUP_ACTIVE
+    // Transfert du rôle : refus reçu (côté administrateur), et si je pourrais reprendre le rôle (côté membre).
+    var refusal by remember { mutableStateOf<Int?>(null) }
+    var canTakeOver by remember { mutableStateOf(false) }
+    LaunchedEffect(g.transferOffer, g.isAdmin, members) {
+        refusal = if (g.isAdmin && g.transferOffer < 0) post.lastGroupTransferRefusal(groupId) else null
+        canTakeOver = post.canTakeOverGroup(groupId)
+    }
 
     Column(Modifier.fillMaxSize().background(Palette.Ink)) {
         ScreenHeader(thread?.title.orEmpty(), onBack)
@@ -101,11 +116,13 @@ fun GroupInfoScreen(session: Session, groupId: String, onBack: () -> Unit, onInv
                 .padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            error?.let { Notice(it) }
+            TransferPanel(g, names, refusal, canTakeOver, onAnswer = { yes -> act { post.answerGroupTransfer(groupId, yes) } })
             GroupLabel(if (active.size > 1) "${active.size} membres" else "1 membre")
             active.forEach { m ->
                 val name = names[m.rank].orEmpty()
                 val me = name == "Vous" && m.signingKey.contentEquals(Crypto.ed25519Public(g.signingSeed))
-                MemberRow(name, admin = m.rank == 0, contact = m.contactThreadId != null && m.localName == null, onClick = if (me) null else ({ selected = m }))
+                MemberRow(name, admin = m.rank == g.adminRank, contact = m.contactThreadId != null && m.localName == null, onClick = if (me) null else ({ selected = m }))
             }
             if (pending.isNotEmpty()) {
                 GroupLabel("Invitations envoyées")
@@ -124,7 +141,7 @@ fun GroupInfoScreen(session: Session, groupId: String, onBack: () -> Unit, onInv
                         SecondaryButton("Annuler", { confirmLeave = false }, Modifier.weight(1f))
                         SecondaryButton("Quitter", {
                             confirmLeave = false
-                            ui.launch { post.leaveGroup(groupId); onDissolved() }
+                            act(onDissolved) { post.leaveGroup(groupId) }
                         }, Modifier.weight(1f), danger = true)
                     }
                 }
@@ -140,7 +157,7 @@ fun GroupInfoScreen(session: Session, groupId: String, onBack: () -> Unit, onInv
                         SecondaryButton("Annuler", { confirmDissolve = false }, Modifier.weight(1f))
                         SecondaryButton("Dissoudre", {
                             confirmDissolve = false
-                            ui.launch { post.dissolveGroup(groupId); onDissolved() }
+                            act(onDissolved) { post.dissolveGroup(groupId) }
                         }, Modifier.weight(1f), danger = true)
                     }
                 }
@@ -150,7 +167,7 @@ fun GroupInfoScreen(session: Session, groupId: String, onBack: () -> Unit, onInv
 
     if (renaming) {
         ModalBottomSheet(onDismissRequest = { renaming = false }, containerColor = Palette.Sheet) {
-            RenameGroupSheet(thread?.title.orEmpty()) { n -> renaming = false; ui.launch { post.renameGroup(groupId, n) } }
+            RenameGroupSheet(thread?.title.orEmpty()) { n -> renaming = false; act { post.renameGroup(groupId, n) } }
         }
     }
 
@@ -159,9 +176,11 @@ fun GroupInfoScreen(session: Session, groupId: String, onBack: () -> Unit, onInv
             MemberSheet(
                 current = names[m.rank].orEmpty(),
                 localName = m.localName,
-                canRemove = admin && m.rank != 0,
-                onRename = { n -> selected = null; ui.launch { post.renameMember(groupId, m.rank, n) } },
-                onRemove = { selected = null; ui.launch { post.removeFromGroup(groupId, m.rank) } }
+                canRemove = admin && m.rank != g.myRank,
+                onRename = { n -> selected = null; act { post.renameMember(groupId, m.rank, n) } },
+                onRemove = { selected = null; act { post.removeFromGroup(groupId, m.rank) } },
+                // Seulement vers un de mes contacts : c'est par notre conversation privée que part l'offre.
+                onTransfer = if (admin && m.contactThreadId != null && g.transferOffer < 0) ({ selected = null; act { post.offerGroupTransfer(groupId, m.rank) } }) else null
             )
         }
     }
@@ -211,8 +230,12 @@ private fun RenameGroupSheet(current: String, onRename: (String) -> Unit) {
 }
 
 @Composable
-private fun MemberSheet(current: String, localName: String?, canRemove: Boolean, onRename: (String?) -> Unit, onRemove: () -> Unit) {
+private fun MemberSheet(
+    current: String, localName: String?, canRemove: Boolean, onRename: (String?) -> Unit, onRemove: () -> Unit,
+    onTransfer: (() -> Unit)? = null
+) {
     var draft by remember { mutableStateOf(localName.orEmpty()) }
+    var confirmTransfer by remember { mutableStateOf(false) }
     Column(
         Modifier.navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -235,6 +258,45 @@ private fun MemberSheet(current: String, localName: String?, canRemove: Boolean,
             )
         }
         PrimaryButton("Renommer pour moi", { onRename(draft.ifBlank { null }) }, Modifier.fillMaxWidth())
+        if (onTransfer != null) {
+            if (!confirmTransfer) {
+                SecondaryButton("Transférer le rôle d'administrateur", { confirmTransfer = true }, Modifier.fillMaxWidth())
+            } else {
+                Text(
+                    "Proposer à $current de devenir administrateur ? S'il accepte, vous redevenez un membre comme les autres.",
+                    style = MaterialTheme.typography.bodyMedium, color = Palette.TextSoft
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SecondaryButton("Annuler", { confirmTransfer = false }, Modifier.weight(1f))
+                    PrimaryButton("Proposer", onTransfer, Modifier.weight(1f))
+                }
+            }
+        }
         if (canRemove) SecondaryButton("Retirer du groupe", onRemove, Modifier.fillMaxWidth(), danger = true)
     }
 }
+
+/** Transfert du rôle d'administrateur : offre en attente, refus reçu, ou offre à accepter. */
+@Composable
+private fun TransferPanel(g: GroupEntity, names: Map<Int, String>, refusal: Int?, canTakeOver: Boolean, onAnswer: (Boolean) -> Unit) {
+    when {
+        g.isAdmin && g.transferOffer >= 0 -> Notice("Rôle d'administrateur proposé à ${names[g.transferOffer] ?: "ce membre"} : en attente de sa réponse.")
+        g.isAdmin && refusal == AppMessage.GroupTransferAnswer.NOT_CONTACT_OF_ALL ->
+            Notice("Le transfert n'a pas pu se faire : ce membre ne connaît pas tous les autres, il ne pourrait pas leur transmettre les clés du groupe.")
+        g.isAdmin && refusal != null -> Notice("Le membre a refusé de devenir administrateur.")
+        !g.isAdmin && g.state == GROUP_ACTIVE && g.transferOffer >= 0 -> MintPanel {
+            Text("L'administrateur vous propose de devenir administrateur du groupe.", style = MaterialTheme.typography.bodyLarge)
+            if (!canTakeOver) {
+                Text(
+                    "Vous ne connaissez pas tous les membres : vous ne pourriez pas leur transmettre les clés du groupe. Vous pouvez seulement refuser.",
+                    style = MaterialTheme.typography.bodySmall, color = Palette.Muted
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                SecondaryButton("Refuser", { onAnswer(false) }, Modifier.weight(1f))
+                if (canTakeOver) PrimaryButton("Accepter", { onAnswer(true) }, Modifier.weight(1f))
+            }
+        }
+    }
+}
+

@@ -32,6 +32,7 @@ import app.calc.scientific.data.EphemeralChoice
 import app.calc.scientific.data.GROUP_ACTIVE
 import app.calc.scientific.data.GROUP_DISSOLVED
 import app.calc.scientific.data.GROUP_LEFT
+import app.calc.scientific.data.GROUP_FULL
 import app.calc.scientific.data.GROUP_PENDING
 import app.calc.scientific.data.GROUP_REMOVED
 import app.calc.scientific.data.GroupInviteEntity
@@ -43,6 +44,7 @@ import app.calc.scientific.ui.PrimaryButton
 import app.calc.scientific.ui.SecondaryButton
 import app.calc.scientific.ui.theme.LineIcons
 import app.calc.scientific.ui.theme.Palette
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import app.calc.scientific.data.ATT_DOWNLOADING
 import app.calc.scientific.data.ATT_DOWNLOAD_FAILED
@@ -115,7 +117,8 @@ fun ChatRoute(
     var renaming by remember { mutableStateOf(false) }
 
     // Tout message affiché est lu.
-    LaunchedEffect(threadId, messages.size) { repo.markThreadRead(threadId) }
+    // Accusés de lecture envoyés dans la portée de session (ils survivent à la sortie de l'écran).
+    LaunchedEffect(threadId, messages.size) { session.scope.launch { post.markRead(threadId) } }
 
     val isGroup = thread?.kind == THREAD_GROUP
     val count = members.count { !it.left }
@@ -163,6 +166,13 @@ fun ChatRoute(
                 val job = session.scope.launch { post.deleteLegacyContact(threadId) }
                 uiScope.launch { job.join(); onBack() }
             })
+        }) else if (isGroup && group?.let { !it.isAdmin && it.state == GROUP_ACTIVE && it.transferOffer >= 0 } == true) ({
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                MintPanel {
+                    Text("L'administrateur vous propose de devenir administrateur.", style = MaterialTheme.typography.bodyMedium)
+                    PrimaryButton("Voir la proposition", { onOpenGroupInfo(threadId) }, Modifier.fillMaxWidth())
+                }
+            }
         }) else if (!isGroup && invites.isNotEmpty()) ({
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 invites.forEach { inv -> InviteCard(inv, session, onOpenThread) }
@@ -220,6 +230,7 @@ fun ChatRoute(
             GROUP_REMOVED -> "Vous avez été retiré du groupe"
             GROUP_DISSOLVED -> "Ce groupe a été dissous"
             GROUP_LEFT -> "Vous avez quitté le groupe"
+            GROUP_FULL -> "Ce groupe était complet : l'administrateur peut vous réinviter"
             else -> null
         },
         // Dans un groupe, la durée de vie est réglée par l'administrateur.
@@ -283,15 +294,22 @@ private fun ContactSheet(current: String, verified: Boolean, onDismiss: () -> Un
 @Composable
 private fun InviteCard(inv: GroupInviteEntity, session: Session, onOpenThread: (String) -> Unit) {
     val ui = rememberCoroutineScope()
+    var error by remember { mutableStateOf<String?>(null) }
     MintPanel {
         Text("Invitation au groupe ${inv.name}", style = MaterialTheme.typography.bodyLarge)
         Text(if (inv.memberCount > 1) "${inv.memberCount} membres" else "1 membre", style = MaterialTheme.typography.bodySmall, color = Palette.Muted)
+        error?.let { Notice(it) }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            SecondaryButton("Refuser", { session.scope.launch { session.post.declineGroup(inv.groupId, inv.threadId) } }, Modifier.weight(1f))
+            SecondaryButton("Refuser", {
+                error = null
+                val job = session.scope.async { actionError { session.post.declineGroup(inv.groupId, inv.threadId) } }
+                ui.launch { error = job.await() }
+            }, Modifier.weight(1f))
             PrimaryButton("Rejoindre", {
+                error = null
                 // Acceptation dans la portée de session (elle survit à la navigation), puis ouverture du groupe.
-                val job = session.scope.launch { session.post.acceptGroup(inv.groupId, inv.threadId) }
-                ui.launch { job.join(); onOpenThread(inv.groupId) }
+                val job = session.scope.async { actionError { session.post.acceptGroup(inv.groupId, inv.threadId) } }
+                ui.launch { error = job.await(); if (error == null) onOpenThread(inv.groupId) }
             }, Modifier.weight(1f))
         }
     }

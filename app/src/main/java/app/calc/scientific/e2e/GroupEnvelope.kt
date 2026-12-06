@@ -92,10 +92,13 @@ object GroupEnvelope {
 
     const val RECOG = 3
     const val LEAVE = 4
+    /** Transfert du rôle d'administrateur, signé par l'administrateur sortant. */
+    const val TRANSFER = 5
     const val RECOG_SLOTS = 64
     const val TAG_BYTES = 8
     private val RECOG_LABEL = "calc-grp-recog-v1".toByteArray()
     private val LEAVE_LABEL = "calc-grp-leave-v1".toByteArray()
+    private val TRANSFER_LABEL = "calc-grp-transfer-v1".toByteArray()
 
     /**
      * Code de reconnaissance d'un contact dans le groupe [groupId]. Je publie celui de ma clé
@@ -145,6 +148,26 @@ object GroupEnvelope {
         val rank = r[0].toInt() and 0xff
         val pub = keyOf(rank) ?: return null
         return if (Crypto.ed25519Verify(pub, LEAVE_LABEL + groupId + int(generation) + r, content.copyOfRange(1, content.size))) rank else null
+    }
+
+    // ---------------------------------------------------------------- TRANSFER
+
+    /** Transfert : `rang sortant ‖ nouveau rang ‖ signature` de l'administrateur sortant, liée à la génération. */
+    fun transferContent(groupId: ByteArray, generation: Int, signerRank: Int, newRank: Int, signingSeed: ByteArray): ByteArray {
+        require(signerRank in 0..255 && newRank in 0..255 && signerRank != newRank)
+        val head = byteArrayOf(signerRank.toByte(), newRank.toByte())
+        return head + Crypto.ed25519Sign(signingSeed, TRANSFER_LABEL + groupId + int(generation) + head)
+    }
+
+    /** (rang sortant, nouveau rang), ou null si la signature n'est pas celle du rang sortant. */
+    fun openTransfer(groupId: ByteArray, generation: Int, content: ByteArray, keyOf: (Int) -> ByteArray?): Pair<Int, Int>? {
+        if (content.size != 2 + SIG) return null
+        val head = content.copyOfRange(0, 2)
+        val signer = head[0].toInt() and 0xff
+        val newRank = head[1].toInt() and 0xff
+        if (signer == newRank) return null
+        val pub = keyOf(signer) ?: return null
+        return if (Crypto.ed25519Verify(pub, TRANSFER_LABEL + groupId + int(generation) + head, content.copyOfRange(2, content.size))) signer to newRank else null
     }
 
     private fun int(v: Int): ByteArray = ByteBuffer.allocate(4).putInt(v).array()
