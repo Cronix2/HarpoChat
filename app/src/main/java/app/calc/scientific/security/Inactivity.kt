@@ -7,6 +7,7 @@ import android.app.job.JobScheduler
 import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
+import androidx.core.content.edit
 import app.calc.scientific.CalcApp
 
 /**
@@ -43,12 +44,12 @@ object Inactivity {
     /** Choisit le délai ; le compte repart d'aujourd'hui, et la tâche quotidienne est (dé)programmée. */
     fun setDays(ctx: Context, days: Int, now: Long = System.currentTimeMillis()) {
         require(days in CHOICES)
-        prefs(ctx).edit().putInt(KEY_DAYS, days).putLong(KEY_LAST, roundToDay(now)).apply()
+        prefs(ctx).edit { putInt(KEY_DAYS, days); putLong(KEY_LAST, roundToDay(now)) }
         schedule(ctx)
     }
 
     fun recordUnlock(ctx: Context, now: Long = System.currentTimeMillis()) {
-        if (days(ctx) > 0) prefs(ctx).edit().putLong(KEY_LAST, roundToDay(now)).apply()
+        if (days(ctx) > 0) prefs(ctx).edit { putLong(KEY_LAST, roundToDay(now)) }
     }
 
     fun shouldWipe(ctx: Context, now: Long = System.currentTimeMillis()): Boolean =
@@ -56,7 +57,7 @@ object Inactivity {
 
     /** Oublié après un effacement (l'app redevient vierge). */
     fun clear(ctx: Context) {
-        prefs(ctx).edit().clear().apply()
+        prefs(ctx).edit { clear() }
         ctx.getSystemService(JobScheduler::class.java)?.cancel(JOB_ID)
     }
 

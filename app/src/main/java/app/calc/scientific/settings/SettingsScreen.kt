@@ -4,7 +4,7 @@ package app.calc.scientific.settings
 import android.Manifest
 import android.provider.Settings
 import android.os.PowerManager
-import android.net.Uri
+import androidx.core.net.toUri
 import android.content.Intent
 import android.content.Context
 import android.annotation.SuppressLint
@@ -42,6 +42,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -85,7 +86,7 @@ fun SettingsScreen(session: Session, appLock: AppLock, onBack: () -> Unit, onCha
     var readReceipts by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { readReceipts = ReadReceipts.enabled(session.db) }
     val ctx = LocalContext.current
-    var inactivityDays by remember { mutableStateOf(Inactivity.days(ctx)) }
+    var inactivityDays by remember { mutableIntStateOf(Inactivity.days(ctx)) }
     var inactivityMenu by remember { mutableStateOf(false) }
     var background by remember { mutableStateOf(BackgroundPrefs.isEnabled(ctx)) }
     // Économie de batterie (mode Doze) : l'exclusion rend la réception app verrouillée plus fiable.
@@ -286,5 +287,5 @@ private fun WipeSheet(onDismiss: () -> Unit, onConfirm: () -> Unit) {
  */
 @SuppressLint("BatteryLife")
 private fun batteryIntent(ctx: Context) =
-    Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}"))
+    Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, "package:${ctx.packageName}".toUri())
 
