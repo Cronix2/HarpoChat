@@ -194,7 +194,14 @@ class GroupEntity(
     /** Messages envoyés avec cette session (rotation à 100). */
     @ColumnInfo(defaultValue = "0") val outboundCount: Int = 0,
     /** Création de cette session (rotation après 7 jours). */
-    val outboundAt: Long? = null
+    val outboundAt: Long? = null,
+    /** Rang de l'administrateur : 0, sauf après un transfert du rôle. */
+    @ColumnInfo(defaultValue = "0") val adminRank: Int = 0,
+    /**
+     * Transfert du rôle en cours (-1 : aucun). Administrateur : rang du membre à qui je l'ai proposé ;
+     * membre : rang de l'administrateur qui me l'a proposé.
+     */
+    @ColumnInfo(defaultValue = "-1") val transferOffer: Int = -1
 )
 
 /** Session Megolm entrante d'un membre, sérialisée et chiffrée par le noyau. */

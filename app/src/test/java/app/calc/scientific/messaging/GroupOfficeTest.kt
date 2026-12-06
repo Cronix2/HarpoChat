@@ -317,6 +317,114 @@ class GroupOfficeTest {
         assertEquals(GROUP_ACTIVE, b.groups.group(id)!!.state)
     }
 
+    // ------------------------------------------------------------ transfert du rôle d'administrateur
+
+    /** Groupe A (administrateur), B, C ; B et C se reconnaissent comme contacts si [recognized]. */
+    private fun threeWithRecognition(recognized: Boolean): String = runBlocking {
+        val id = newGroup(ab.first, ac.first)
+        accept(b, id, ab.second)
+        accept(c, id, ac.second)
+        if (recognized) {
+            val keyC = b.groups.members(id).first { it.rank == 2 }.signingKey
+            b.groups.upsertMember(GroupMemberEntity(id, 2, keyC, bc.first, null, false))
+            val keyB = c.groups.members(id).first { it.rank == 1 }.signingKey
+            c.groups.upsertMember(GroupMemberEntity(id, 1, keyB, bc.second, null, false))
+        }
+        id
+    }
+
+    @Test fun transfert_complet() = runBlocking {
+        val id = threeWithRecognition(recognized = true)
+        deliver(a, a.office.offerTransfer(id, 1))
+        assertTrue(b.office.transferOffered(id))
+        assertTrue(b.office.canTakeOver(id))
+        deliver(b, b.office.answerTransfer(id, accept = true))
+        // A n'est plus administrateur ; il doit publier le transfert signé dans la boîte.
+        assertFalse(a.groups.group(id)!!.isAdmin)
+        assertEquals(1, a.groups.group(id)!!.adminRank)
+        assertEquals(ab.first, a.groups.group(id)!!.adminThreadId)
+        assertEquals(listOf(id to 1), a.office.takeTransfers())
+        // Le transfert signé arrive par la boîte : C d'abord, puis B qui crée une génération.
+        assertTrue(c.office.onTransferred(id, 0, 1).isEmpty())
+        val gens = b.office.onTransferred(id, 0, 1)
+        assertTrue(b.groups.group(id)!!.isAdmin)
+        assertEquals(1, b.groups.group(id)!!.adminRank)
+        assertEquals(3, b.groups.group(id)!!.nextRank)
+        deliver(b, gens)
+        val gen = b.groups.group(id)!!.generation
+        for (p in listOf(a, c)) {
+            assertEquals(gen, p.groups.group(id)!!.generation)
+            assertArrayEquals(b.groups.group(id)!!.secret, p.groups.group(id)!!.secret)
+            assertEquals(1, p.groups.group(id)!!.adminRank)
+        }
+        assertEquals(bc.second, c.groups.group(id)!!.adminThreadId)
+        // Le nouvel administrateur gère le groupe : il peut retirer l'ancien.
+        deliver(b, b.office.remove(id, 0))
+        assertEquals(GROUP_REMOVED, a.groups.group(id)!!.state)
+    }
+
+    @Test fun generation_arrivee_avant_le_transfert_appliquee_ensuite() = runBlocking {
+        val id = threeWithRecognition(recognized = true)
+        deliver(a, a.office.offerTransfer(id, 1))
+        deliver(b, b.office.answerTransfer(id, accept = true))
+        // B voit le transfert avant C : sa génération arrive chez C avant l'annonce.
+        deliver(b, b.office.onTransferred(id, 0, 1))
+        assertEquals(0, c.groups.group(id)!!.adminRank) // génération mise de côté, pas encore appliquée
+        c.office.onTransferred(id, 0, 1)
+        assertEquals(b.groups.group(id)!!.generation, c.groups.group(id)!!.generation)
+    }
+
+    @Test fun transfert_refuse_faute_de_contacts() = runBlocking {
+        val id = threeWithRecognition(recognized = false)
+        deliver(a, a.office.offerTransfer(id, 1))
+        assertFalse(b.office.canTakeOver(id))
+        deliver(b, b.office.answerTransfer(id, accept = true))
+        assertTrue(a.groups.group(id)!!.isAdmin)
+        assertEquals(-1, a.groups.group(id)!!.transferOffer)
+        assertTrue(a.office.takeTransfers().isEmpty())
+        assertEquals(AppMessage.GroupTransferAnswer.NOT_CONTACT_OF_ALL, a.office.lastRefusal(id))
+        assertFalse(b.office.transferOffered(id))
+    }
+
+    @Test fun transfert_decline_par_le_membre() = runBlocking {
+        val id = threeWithRecognition(recognized = true)
+        deliver(a, a.office.offerTransfer(id, 1))
+        deliver(b, b.office.answerTransfer(id, accept = false))
+        assertTrue(a.groups.group(id)!!.isAdmin)
+        assertEquals(AppMessage.GroupTransferAnswer.DECLINED, a.office.lastRefusal(id))
+    }
+
+    @Test fun offre_seulement_a_un_membre_contact() = runBlocking {
+        val id = threeWithRecognition(recognized = true)
+        // Rang inconnu, ou soi-même : rien ne part.
+        assertTrue(a.office.offerTransfer(id, 7).isEmpty())
+        assertTrue(a.office.offerTransfer(id, 0).isEmpty())
+        // Un membre ne peut pas proposer le rôle.
+        assertTrue(b.office.offerTransfer(id, 2).isEmpty())
+    }
+
+    @Test fun transfert_signe_par_un_autre_que_l_administrateur_ignore() = runBlocking {
+        val id = threeWithRecognition(recognized = true)
+        assertTrue(c.office.onTransferred(id, 2, 1).isEmpty())
+        assertEquals(0, c.groups.group(id)!!.adminRank)
+        assertEquals(ac.second, c.groups.group(id)!!.adminThreadId)
+        // Une réponse non sollicitée ne fait pas abdiquer l'administrateur.
+        a.office.onControl(ab.first, AppMessage.GroupTransferAnswer(id.unhex(), true, 0))
+        assertTrue(a.groups.group(id)!!.isAdmin)
+    }
+
+    @Test fun ancien_administrateur_previent_ses_invites() = runBlocking {
+        val d = Phone("D")
+        val ad = link(a, d)
+        val id = threeWithRecognition(recognized = true)
+        deliver(a, a.office.invite(id, listOf(ad.first)))
+        deliver(a, a.office.offerTransfer(id, 1))
+        deliver(b, b.office.answerTransfer(id, accept = true))
+        // D accepte l'invitation de A, qui n'est plus administrateur : D apprend qu'il doit être réinvité.
+        accept(d, id, ad.second)
+        assertEquals(GROUP_FULL, d.groups.group(id)!!.state)
+    }
+
     @Test fun invitation_en_double_ignoree() = runBlocking {
         val id = newGroup(ab.first)
         accept(b, id, ab.second)

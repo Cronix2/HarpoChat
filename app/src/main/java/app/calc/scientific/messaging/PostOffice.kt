@@ -267,6 +267,25 @@ class PostOffice(
     suspend fun setGroupTtl(groupId: String, seconds: Long) = control { groups.setTtl(groupId, seconds) }
 
     /** Je quitte le groupe : mon départ signé part dans la boîte, puis le groupe n'est plus surveillé. */
+    /** Propose le rôle d'administrateur au membre [rank] (un de mes contacts). */
+    suspend fun offerGroupTransfer(groupId: String, rank: Int) = control { groups.offerTransfer(groupId, rank) }
+
+    /** Réponse à une offre du rôle d'administrateur. */
+    suspend fun answerGroupTransfer(groupId: String, accept: Boolean) = control { groups.answerTransfer(groupId, accept) }
+
+    suspend fun groupTransferOffered(groupId: String) = groups.transferOffered(groupId)
+    suspend fun canTakeOverGroup(groupId: String) = groups.canTakeOver(groupId)
+    fun lastGroupTransferRefusal(groupId: String) = groups.lastRefusal(groupId)
+
+    /** Transferts acceptés : le transfert signé part dans la boîte du groupe. À appeler dans [Ratchets.use]. */
+    private suspend fun publishTransfers() {
+        for ((groupId, newRank) in groups.takeTransfers()) {
+            val g = groupDao.group(groupId) ?: continue
+            val box = GroupEnvelope.keys(g.id.unhex(), g.secret).box
+            groupMail.transfer(groupId, newRank).forEach { queue(box, it, null) }
+        }
+    }
+
     suspend fun leaveGroup(groupId: String) {
         ratchets.use {
             db.withTransaction {
@@ -449,6 +468,8 @@ class PostOffice(
                         val event = groupMail.receive(route.groupId, route.secret, route.generation, blob)
                         // Départ d'un membre : marqué parti ; l'administrateur crée une génération sans lui.
                         if (event is GroupMail.Event.Left) dispatch(groups.onMemberLeft(route.groupId, event.rank))
+                        // Transfert du rôle : le nouvel administrateur crée aussitôt une génération.
+                        if (event is GroupMail.Event.Transferred) dispatch(groups.onTransferred(route.groupId, event.signer, event.newRank))
                     }
                 }
             }
@@ -562,7 +583,10 @@ class PostOffice(
                 queue(peer.boxOut, seal(peer, AppMessage.Receipt(listOf(m.id))), null)
             }
             is AppMessage.Receipt -> m.ids.forEach { messages.raiseStatus(it.hex(), MessageStatus.DELIVERED.code) }
-            else -> if (groups.isGroupControl(m)) dispatch(groups.onControl(peer.threadId, m))
+            else -> if (groups.isGroupControl(m)) {
+                dispatch(groups.onControl(peer.threadId, m))
+                publishTransfers()
+            }
         }
     }
 

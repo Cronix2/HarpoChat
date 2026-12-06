@@ -109,7 +109,7 @@ class GroupOffice(
      */
     suspend fun onMemberLeft(groupId: String, rank: Int): List<Outgoing> {
         val g = groups.group(groupId)?.takeIf { it.state == GROUP_ACTIVE } ?: return emptyList()
-        if (rank == 0 || rank == g.myRank) return emptyList()
+        if (rank == g.adminRank || rank == g.myRank) return emptyList()
         groups.members(groupId).firstOrNull { it.rank == rank && !it.left } ?: return emptyList()
         groups.markLeft(groupId, rank)
         return if (g.isAdmin) newGeneration(g) else emptyList()
@@ -155,6 +155,7 @@ class GroupOffice(
 
     fun isGroupControl(m: AppMessage): Boolean = when (m) {
         is AppMessage.GroupInvite, is AppMessage.GroupJoin, is AppMessage.GroupDecline, is AppMessage.GroupFull,
+        is AppMessage.GroupTransferOffer, is AppMessage.GroupTransferAnswer,
         is AppMessage.GroupGen, is AppMessage.GroupRemoved, is AppMessage.GroupDissolved -> true
         else -> false
     }
@@ -168,6 +169,8 @@ class GroupOffice(
         is AppMessage.GroupRemoved -> { endFromAdmin(fromThreadId, m.groupId, GROUP_REMOVED); emptyList() }
         is AppMessage.GroupDissolved -> { endFromAdmin(fromThreadId, m.groupId, GROUP_DISSOLVED); emptyList() }
         is AppMessage.GroupFull -> { endFromAdmin(fromThreadId, m.groupId, GROUP_FULL); emptyList() }
+        is AppMessage.GroupTransferOffer -> { onTransferOffer(fromThreadId, m); emptyList() }
+        is AppMessage.GroupTransferAnswer -> { onTransferAnswer(fromThreadId, m); emptyList() }
         else -> emptyList()
     }
 
@@ -180,9 +183,11 @@ class GroupOffice(
 
     private suspend fun onJoin(from: String, m: AppMessage.GroupJoin): List<Outgoing> {
         val id = m.groupId.hex()
-        val g = groups.group(id)?.takeIf { it.isAdmin && it.state == GROUP_ACTIVE } ?: return emptyList()
+        val g = groups.group(id) ?: return emptyList()
         groups.invite(id, from)?.takeIf { it.outgoing } ?: return emptyList()
         groups.deleteInvite(id, from)
+        // Invitation devenue caduque (rôle transféré entre-temps) : l'invité devra être réinvité.
+        if (!g.isAdmin || g.state != GROUP_ACTIVE) return listOf(Outgoing(from, AppMessage.GroupFull(m.groupId)))
         val active = groups.members(id).filter { !it.left }
         // Plein entre-temps : l'invité est prévenu au lieu de rester « en attente » pour toujours.
         if (active.size >= AppMessage.GROUP_MAX_MEMBERS || g.nextRank > MAX_RANK) return listOf(Outgoing(from, AppMessage.GroupFull(m.groupId)))
@@ -194,7 +199,12 @@ class GroupOffice(
     private suspend fun onGen(from: String, m: AppMessage.GroupGen) {
         val id = m.groupId.hex()
         val g = groups.group(id) ?: return
-        if (g.isAdmin || from != g.adminThreadId) return
+        if (g.isAdmin) return
+        if (from != g.adminThreadId) {
+            // Peut-être le nouvel administrateur, dont le transfert signé n'est pas encore arrivé par la boîte.
+            synchronized(stashed) { stashed[id] = from to m }
+            return
+        }
         if (g.state == GROUP_REMOVED || g.state == GROUP_DISSOLVED || g.state == GROUP_LEFT) return
         if (m.generation <= g.generation) return
         val myKey = Crypto.ed25519Public(g.signingSeed)
@@ -202,7 +212,7 @@ class GroupOffice(
         val known = groups.members(id).associateBy { it.rank }
         for (k in m.members) {
             val old = known[k.rank]
-            val contact = if (k.rank == 0) g.adminThreadId else old?.contactThreadId
+            val contact = if (k.rank == m.adminRank) g.adminThreadId else old?.contactThreadId
             groups.upsertMember(GroupMemberEntity(id, k.rank, k.key, contact, old?.localName, false))
         }
         val listed = m.members.map { it.rank }.toSet()
@@ -215,7 +225,7 @@ class GroupOffice(
                 myRank = me.rank, generation = m.generation, secret = m.secret,
                 prevSecret = if (hadSecret) g.secret else g.prevSecret,
                 prevUntil = if (hadSecret) clock() + PREVIOUS_WATCH_MS else g.prevUntil,
-                state = GROUP_ACTIVE
+                state = GROUP_ACTIVE, adminRank = m.adminRank
             )
         )
     }
@@ -224,6 +234,98 @@ class GroupOffice(
         val g = groups.group(groupId.hex()) ?: return
         if (g.isAdmin || from != g.adminThreadId || g.state == GROUP_DISSOLVED || g.state == GROUP_LEFT) return
         groups.upsertGroup(g.copy(state = state))
+    }
+
+    // ---------------------------------------------------------------- transfert du rôle
+
+    /** Transferts acceptés : le blob signé `TRANSFER` est à publier dans la boîte du groupe (par [PostOffice]). */
+    private val transfers = ArrayDeque<Pair<String, Int>>()
+    /** Dernier refus reçu par groupe (motif de [AppMessage.GroupTransferAnswer]), pour l'affichage. */
+    private val refusals = HashMap<String, Int>()
+    /** Génération reçue d'un fil qui n'est pas (encore) celui de l'administrateur. */
+    private val stashed = HashMap<String, Pair<String, AppMessage.GroupGen>>()
+
+    fun takeTransfers(): List<Pair<String, Int>> = synchronized(transfers) { transfers.toList().also { transfers.clear() } }
+
+    fun lastRefusal(groupId: String): Int? = synchronized(refusals) { refusals[groupId] }
+
+    /** Administrateur : propose le rôle au membre [rank], qui doit être un de mes contacts. */
+    suspend fun offerTransfer(groupId: String, rank: Int): List<Outgoing> {
+        val g = groups.group(groupId)?.takeIf { it.isAdmin && it.state == GROUP_ACTIVE } ?: return emptyList()
+        if (rank == g.myRank) return emptyList()
+        val m = groups.members(groupId).firstOrNull { it.rank == rank && !it.left && it.contactThreadId != null } ?: return emptyList()
+        groups.upsertGroup(g.copy(transferOffer = rank))
+        synchronized(refusals) { refusals.remove(groupId) }
+        return listOf(Outgoing(m.contactThreadId!!, AppMessage.GroupTransferOffer(g.id.unhex())))
+    }
+
+    /** Membre : une offre du rôle m'attend. */
+    suspend fun transferOffered(groupId: String): Boolean =
+        groups.group(groupId)?.let { !it.isAdmin && it.state == GROUP_ACTIVE && it.transferOffer >= 0 } == true
+
+    /** Je connais tous les autres membres actifs : je pourrais leur envoyer les générations. */
+    suspend fun canTakeOver(groupId: String): Boolean {
+        val g = groups.group(groupId) ?: return false
+        return groups.members(groupId).filter { !it.left && it.rank != g.myRank }.all { it.contactThreadId != null }
+    }
+
+    /** Membre : réponse à l'offre. Acceptée seulement si je connais tous les membres. */
+    suspend fun answerTransfer(groupId: String, accept: Boolean): List<Outgoing> {
+        val g = groups.group(groupId)?.takeIf { !it.isAdmin && it.state == GROUP_ACTIVE && it.transferOffer >= 0 } ?: return emptyList()
+        val admin = g.adminThreadId ?: return emptyList()
+        val ok = accept && canTakeOver(groupId)
+        val reason = when {
+            ok -> 0
+            !accept -> AppMessage.GroupTransferAnswer.DECLINED
+            else -> AppMessage.GroupTransferAnswer.NOT_CONTACT_OF_ALL
+        }
+        groups.upsertGroup(g.copy(transferOffer = -1))
+        return listOf(Outgoing(admin, AppMessage.GroupTransferAnswer(g.id.unhex(), ok, reason)))
+    }
+
+    private suspend fun onTransferOffer(from: String, m: AppMessage.GroupTransferOffer) {
+        val g = groups.group(m.groupId.hex()) ?: return
+        if (g.isAdmin || g.state != GROUP_ACTIVE || from != g.adminThreadId) return
+        groups.upsertGroup(g.copy(transferOffer = g.adminRank))
+    }
+
+    /** Administrateur : acceptée, je cède le rôle (le transfert signé reste à publier) ; refusée, l'offre tombe. */
+    private suspend fun onTransferAnswer(from: String, m: AppMessage.GroupTransferAnswer) {
+        val id = m.groupId.hex()
+        val g = groups.group(id)?.takeIf { it.isAdmin && it.state == GROUP_ACTIVE && it.transferOffer >= 0 } ?: return
+        val target = groups.members(id).firstOrNull { it.rank == g.transferOffer && !it.left } ?: return
+        if (target.contactThreadId != from) return
+        if (!m.accepted) {
+            groups.upsertGroup(g.copy(transferOffer = -1))
+            synchronized(refusals) { refusals[id] = m.reason }
+            return
+        }
+        groups.upsertGroup(g.copy(isAdmin = false, adminThreadId = from, adminRank = target.rank, transferOffer = -1))
+        synchronized(transfers) { transfers.addLast(id to target.rank) }
+    }
+
+    /**
+     * Transfert signé par l'administrateur [signer], lu dans la boîte. Le nouvel administrateur
+     * prend le rôle et crée une génération ; les autres suivent le nouveau fil d'administration.
+     */
+    suspend fun onTransferred(groupId: String, signer: Int, newRank: Int): List<Outgoing> {
+        val g = groups.group(groupId)?.takeIf { it.state == GROUP_ACTIVE } ?: return emptyList()
+        if (g.adminRank != signer || g.isAdmin) return emptyList()
+        val members = groups.members(groupId)
+        val target = members.firstOrNull { it.rank == newRank && !it.left } ?: return emptyList()
+        if (newRank == g.myRank) {
+            val next = g.copy(
+                isAdmin = true, adminThreadId = null, adminRank = g.myRank, transferOffer = -1,
+                nextRank = maxOf(g.nextRank, (members.maxOfOrNull { it.rank } ?: 0) + 1)
+            )
+            groups.upsertGroup(next)
+            return newGeneration(next)
+        }
+        groups.upsertGroup(g.copy(adminRank = newRank, adminThreadId = target.contactThreadId, transferOffer = -1))
+        // Génération du nouvel administrateur arrivée avant ce transfert : appliquée maintenant.
+        val early = synchronized(stashed) { stashed.remove(groupId) }
+        if (early != null && early.first == target.contactThreadId) onGen(early.first, early.second)
+        return emptyList()
     }
 
     // ---------------------------------------------------------------- générations
@@ -239,7 +341,8 @@ class GroupOffice(
         val active = groups.members(g.id).filter { !it.left }
         val msg = AppMessage.GroupGen(
             g.id.unhex(), next.generation, next.secret, t?.ephemeralSeconds ?: 0, t?.title.orEmpty(),
-            active.map { GroupMemberKey(it.rank, it.signingKey) }
+            active.map { GroupMemberKey(it.rank, it.signingKey) },
+            adminRank = g.adminRank
         )
         return active.filter { it.rank != g.myRank }.mapNotNull { m -> m.contactThreadId?.let { Outgoing(it, msg) } }
     }
@@ -248,12 +351,15 @@ class GroupOffice(
     private fun GroupEntity.copy(
         myRank: Int = this.myRank, generation: Int = this.generation, secret: ByteArray = this.secret,
         prevSecret: ByteArray? = this.prevSecret, prevUntil: Long? = this.prevUntil,
-        nextRank: Int = this.nextRank, state: Int = this.state
+        nextRank: Int = this.nextRank, state: Int = this.state,
+        isAdmin: Boolean = this.isAdmin, adminThreadId: String? = this.adminThreadId,
+        adminRank: Int = this.adminRank, transferOffer: Int = this.transferOffer
     ): GroupEntity {
         val keep = generation == this.generation
         return GroupEntity(
             id, isAdmin, adminThreadId, myRank, signingSeed, generation, secret, prevSecret, prevUntil, nextRank, state, createdAt,
-            if (keep) outboundSession else null, if (keep) outboundCount else 0, if (keep) outboundAt else null
+            if (keep) outboundSession else null, if (keep) outboundCount else 0, if (keep) outboundAt else null,
+            adminRank, transferOffer
         )
     }
 

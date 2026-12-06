@@ -165,6 +165,13 @@ fun ChatRoute(
                 val job = session.scope.launch { post.deleteLegacyContact(threadId) }
                 uiScope.launch { job.join(); onBack() }
             })
+        }) else if (isGroup && group?.let { !it.isAdmin && it.state == GROUP_ACTIVE && it.transferOffer >= 0 } == true) ({
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                MintPanel {
+                    Text("L'administrateur vous propose de devenir administrateur.", style = MaterialTheme.typography.bodyMedium)
+                    PrimaryButton("Voir la proposition", { onOpenGroupInfo(threadId) }, Modifier.fillMaxWidth())
+                }
+            }
         }) else if (!isGroup && invites.isNotEmpty()) ({
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 invites.forEach { inv -> InviteCard(inv, session, onOpenThread) }

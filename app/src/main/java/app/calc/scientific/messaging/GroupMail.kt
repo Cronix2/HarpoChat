@@ -43,6 +43,8 @@ class GroupMail(
     sealed class Event {
         /** Le membre [rank] a publié son départ. */
         data class Left(val rank: Int) : Event()
+        /** Le membre [signer] a signé le transfert du rôle d'administrateur au rang [newRank]. */
+        data class Transferred(val signer: Int, val newRank: Int) : Event()
     }
 
     private class Pending(val groupId: String, val rank: Int, val megolm: ByteArray)
@@ -74,10 +76,23 @@ class GroupMail(
 
     /** Mon départ signé, à déposer dans la boîte courante (membre seulement). */
     suspend fun leave(groupId: String): List<ByteArray> {
-        val g = groups.group(groupId)?.takeIf { it.state == GROUP_ACTIVE && !it.isAdmin && it.myRank > 0 } ?: return emptyList()
+        val g = groups.group(groupId)?.takeIf { it.state == GROUP_ACTIVE && !it.isAdmin && it.myRank >= 0 } ?: return emptyList()
         val gid = g.id.unhex()
         return listOf(
             GroupEnvelope.seal(GroupEnvelope.keys(gid, g.secret).envelope, GroupEnvelope.LEAVE, GroupEnvelope.leaveContent(gid, g.generation, g.myRank, g.signingSeed))
+        )
+    }
+
+    /**
+     * Transfert du rôle d'administrateur au rang [newRank], signé par moi, à déposer dans la boîte
+     * courante. Appelé juste après que j'ai cédé le rôle (je ne suis déjà plus administrateur).
+     */
+    suspend fun transfer(groupId: String, newRank: Int): List<ByteArray> {
+        val g = groups.group(groupId)?.takeIf { it.state == GROUP_ACTIVE && it.myRank >= 0 && it.myRank != newRank } ?: return emptyList()
+        val gid = g.id.unhex()
+        return listOf(
+            GroupEnvelope.seal(GroupEnvelope.keys(gid, g.secret).envelope, GroupEnvelope.TRANSFER,
+                GroupEnvelope.transferContent(gid, g.generation, g.myRank, newRank, g.signingSeed))
         )
     }
 
@@ -127,6 +142,10 @@ class GroupMail(
             GroupEnvelope.LEAVE -> {
                 val rank = GroupEnvelope.openLeave(gid, generation, content) { active[it]?.signingKey } ?: return null
                 if (rank != g.myRank) return Event.Left(rank)
+            }
+            GroupEnvelope.TRANSFER -> {
+                val (signer, newRank) = GroupEnvelope.openTransfer(gid, generation, content) { active[it]?.signingKey } ?: return null
+                return Event.Transferred(signer, newRank)
             }
         }
         return null
