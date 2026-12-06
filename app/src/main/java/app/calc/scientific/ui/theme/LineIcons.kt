@@ -61,6 +61,18 @@ object LineIcons {
     val Send by lazy { stroke("send", "M4 12 20 4l-6 16-3-7z", width = 2f) }
     val Warning by lazy { stroke("warning", "M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0zM12 9v4M12 17h.01", width = 2f) }
     val Check by lazy { stroke("check", "M5 12l4.5 4.5L19 7", width = 2.2f) }
+    /** Remis : deux coches qui se chevauchent. */
+    val CheckDouble by lazy { stroke("check-double", "M2.5 12.5l4 4L15 8", "M10.5 15.5l1 1L21 7", width = 2f) }
+    /** Envoi en cours. */
+    val Clock by lazy { stroke("clock", circle(12f, 12f, 8.5f), "M12 7.5V12l3 2", width = 1.9f) }
+    /** Répondre : flèche qui revient vers la gauche. */
+    val Reply by lazy { stroke("reply", "M9 7 4 12l5 5", "M4 12h10a6 6 0 0 1 6 6v1", width = 1.9f) }
+    val Copy by lazy { stroke("copy", rect(8f, 8f, 12f, 12f, 2f), "M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2") }
+    /** Diffusion : un point qui émet vers plusieurs. */
+    val Broadcast by lazy { stroke("broadcast", circle(12f, 12f, 2f), "M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8") }
+    /** Thème : demi-lune. */
+    val Moon by lazy { stroke("moon", "M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z") }
+    val Sun by lazy { stroke("sun", circle(12f, 12f, 4f), "M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4") }
     val CheckCircle by lazy { stroke("check-circle", circle(12f, 12f, 9f), "M8.5 12l2.5 2.5 4.5-5", width = 2f) }
     val ChevronRight by lazy { stroke("chevron-right", "M9 5l7 7-7 7", width = 2f) }
     val Trash by lazy { stroke("trash", "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3", width = 1.9f) }

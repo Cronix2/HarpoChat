@@ -8,8 +8,12 @@ import java.nio.ByteBuffer
  * Format binaire compact : version ‖ type ‖ champs. Tout tient dans un blob de 1 400 o.
  */
 sealed class AppMessage {
-    /** Texte. [ttlSeconds] : durée de vie demandée par l'expéditeur (0 = conservé). */
-    class Text(val id: ByteArray, val sentAt: Long, val ttlSeconds: Long, val body: String) : AppMessage()
+    /**
+     * Texte. [ttlSeconds] : durée de vie demandée par l'expéditeur (0 = conservé). [replyTo] :
+     * identifiant du message cité par une réponse, ou null. Le corps peut porter une mise en forme
+     * (balises, voir `TextFormat`), lue comme du texte par les versions antérieures.
+     */
+    class Text(val id: ByteArray, val sentAt: Long, val ttlSeconds: Long, val body: String, val replyTo: ByteArray? = null) : AppMessage()
 
     /** Accusé de réception des messages [ids] : l'expéditeur les marque « remis ». */
     class Receipt(val ids: List<ByteArray>) : AppMessage()
@@ -94,7 +98,9 @@ sealed class AppMessage {
         val bucket: Int,
         val length: Int,
         val width: Int,
-        val height: Int
+        val height: Int,
+        /** Masqué tant que le destinataire ne le touche pas (spoiler). */
+        val spoiler: Boolean = false
     ) : AppMessage() {
         companion object {
             const val BUCKET_256K = 0
@@ -122,7 +128,8 @@ sealed class AppMessage {
         val bucket: Int,
         val length: Int,
         val durationMs: Int,
-        val waveform: ByteArray
+        val waveform: ByteArray,
+        val spoiler: Boolean = false
     ) : AppMessage() {
         companion object {
             const val MAX_MS = 120_000
@@ -147,7 +154,8 @@ sealed class AppMessage {
         val length: Int,
         val durationMs: Int,
         val width: Int,
-        val height: Int
+        val height: Int,
+        val spoiler: Boolean = false
     ) : AppMessage() {
         companion object {
             const val MAX_MS = 30_000
@@ -179,6 +187,10 @@ sealed class AppMessage {
         private const val GROUP_TRANSFER_OFFER: Byte = 15
         private const val GROUP_TRANSFER_ANSWER: Byte = 16
         private const val READ: Byte = 17
+        /** Texte qui répond à un message : comme [TEXT], avec l'identifiant cité avant le corps. */
+        private const val TEXT_REPLY: Byte = 18
+        /** Octet final facultatif d'un média : bit 0 = spoiler. Les versions antérieures l'ignorent. */
+        private const val FLAG_SPOILER = 1
         private const val PHOTO_SIZE = 2 + 16 + 8 + 4 + 32 + 4 + 32 + 1 + 4 + 2 + 2
         private const val VOICE_SIZE = 2 + 16 + 8 + 4 + 32 + 4 + 32 + 1 + 4 + 4 + Voice.BARS
         private const val VIDEO_SIZE = 2 + 16 + 8 + 4 + 32 + 4 + 32 + 1 + 4 + 4 + 2 + 2
@@ -195,14 +207,24 @@ sealed class AppMessage {
          */
         val MAX_TEXT_BYTES = Envelope.MAX_OLM_PLAIN - TEXT_HEADER
 
+        /** Texte maximal d'une réponse : l'identifiant cité prend 16 octets. */
+        val MAX_REPLY_TEXT_BYTES = MAX_TEXT_BYTES - ID_BYTES
+
         fun newId(): ByteArray = Crypto.random(ID_BYTES)
 
         fun encode(m: AppMessage): ByteArray = when (m) {
             is Text -> {
                 val body = m.body.toByteArray(Charsets.UTF_8)
-                require(body.size <= MAX_TEXT_BYTES) { "message trop long" }
-                ByteBuffer.allocate(TEXT_HEADER + body.size)
-                    .put(VERSION).put(TEXT).put(m.id).putLong(m.sentAt).putInt(m.ttlSeconds.toInt()).put(body).array()
+                val reply = m.replyTo
+                if (reply == null) {
+                    require(body.size <= MAX_TEXT_BYTES) { "message trop long" }
+                    ByteBuffer.allocate(TEXT_HEADER + body.size)
+                        .put(VERSION).put(TEXT).put(m.id).putLong(m.sentAt).putInt(m.ttlSeconds.toInt()).put(body).array()
+                } else {
+                    require(reply.size == ID_BYTES && body.size <= MAX_REPLY_TEXT_BYTES) { "réponse trop longue" }
+                    ByteBuffer.allocate(TEXT_HEADER + ID_BYTES + body.size)
+                        .put(VERSION).put(TEXT_REPLY).put(m.id).putLong(m.sentAt).putInt(m.ttlSeconds.toInt()).put(reply).put(body).array()
+                }
             }
             is Read -> {
                 require(m.ids.size in 1..Read.MAX_IDS && m.ids.all { it.size == ID_BYTES })
@@ -256,27 +278,31 @@ sealed class AppMessage {
                 require(m.id.size == ID_BYTES && m.secret.size == KEY_BYTES && m.key.size == KEY_BYTES)
                 require(m.bucket in 0..255 && m.length >= 0)
                 require(m.width in 0..0xffff && m.height in 0..0xffff)
-                ByteBuffer.allocate(PHOTO_SIZE).put(VERSION).put(PHOTO).put(m.id).putLong(m.sentAt).putInt(m.ttlSeconds.toInt())
+                ByteBuffer.allocate(PHOTO_SIZE + flagSize(m.spoiler)).put(VERSION).put(PHOTO).put(m.id).putLong(m.sentAt).putInt(m.ttlSeconds.toInt())
                     .put(m.secret).putInt(m.epoch.toInt()).put(m.key).put(m.bucket.toByte()).putInt(m.length)
-                    .putShort(m.width.toShort()).putShort(m.height.toShort()).array()
+                    .putShort(m.width.toShort()).putShort(m.height.toShort()).flags(m.spoiler).array()
             }
             is Voice -> {
                 require(m.id.size == ID_BYTES && m.secret.size == KEY_BYTES && m.key.size == KEY_BYTES)
                 require(m.bucket in 0..255 && m.length >= 0 && m.durationMs >= 0)
                 require(m.waveform.size == Voice.BARS) { "forme d'onde de ${Voice.BARS} niveaux attendue" }
-                ByteBuffer.allocate(VOICE_SIZE).put(VERSION).put(VOICE).put(m.id).putLong(m.sentAt).putInt(m.ttlSeconds.toInt())
+                ByteBuffer.allocate(VOICE_SIZE + flagSize(m.spoiler)).put(VERSION).put(VOICE).put(m.id).putLong(m.sentAt).putInt(m.ttlSeconds.toInt())
                     .put(m.secret).putInt(m.epoch.toInt()).put(m.key).put(m.bucket.toByte()).putInt(m.length)
-                    .putInt(m.durationMs).put(m.waveform).array()
+                    .putInt(m.durationMs).put(m.waveform).flags(m.spoiler).array()
             }
             is Video -> {
                 require(m.id.size == ID_BYTES && m.secret.size == KEY_BYTES && m.key.size == KEY_BYTES)
                 require(m.bucket in 0..255 && m.length >= 0 && m.durationMs >= 0)
                 require(m.width in 0..0xffff && m.height in 0..0xffff)
-                ByteBuffer.allocate(VIDEO_SIZE).put(VERSION).put(VIDEO).put(m.id).putLong(m.sentAt).putInt(m.ttlSeconds.toInt())
+                ByteBuffer.allocate(VIDEO_SIZE + flagSize(m.spoiler)).put(VERSION).put(VIDEO).put(m.id).putLong(m.sentAt).putInt(m.ttlSeconds.toInt())
                     .put(m.secret).putInt(m.epoch.toInt()).put(m.key).put(m.bucket.toByte()).putInt(m.length)
-                    .putInt(m.durationMs).putShort(m.width.toShort()).putShort(m.height.toShort()).array()
+                    .putInt(m.durationMs).putShort(m.width.toShort()).putShort(m.height.toShort()).flags(m.spoiler).array()
             }
         }
+
+        private fun flagSize(spoiler: Boolean) = if (spoiler) 1 else 0
+        private fun ByteBuffer.flags(spoiler: Boolean): ByteBuffer = if (spoiler) put(FLAG_SPOILER.toByte()) else this
+        private fun spoilerFlag(buf: ByteBuffer): Boolean = buf.hasRemaining() && (buf.get().toInt() and FLAG_SPOILER) != 0
 
         private fun head(type: Byte, groupId: ByteArray, rest: Int): ByteBuffer {
             require(groupId.size == GROUP_ID_BYTES)
@@ -296,6 +322,14 @@ sealed class AppMessage {
                     val ttl = buf.int.toLong() and 0xffffffffL
                     val body = ByteArray(buf.remaining()).also { buf.get(it) }
                     Text(id, sentAt, ttl, String(body, Charsets.UTF_8))
+                }
+                TEXT_REPLY -> {
+                    val id = bytes(buf, ID_BYTES)
+                    val sentAt = buf.long
+                    val ttl = buf.int.toLong() and 0xffffffffL
+                    val reply = bytes(buf, ID_BYTES)
+                    val body = ByteArray(buf.remaining()).also { buf.get(it) }
+                    Text(id, sentAt, ttl, String(body, Charsets.UTF_8), reply)
                 }
                 RECEIPT -> {
                     val n = buf.get().toInt() and 0xff
@@ -361,7 +395,7 @@ sealed class AppMessage {
                     val h = buf.short.toInt() and 0xffff
                     // Seuls les paliers d'une photo, et une taille qui tient dans le sien.
                     if (bucket !in Photo.CAPACITY.indices || length !in 1..Photo.CAPACITY[bucket]) return null
-                    Photo(id, sentAt, ttl, secret, epoch, key, bucket, length, w, h)
+                    Photo(id, sentAt, ttl, secret, epoch, key, bucket, length, w, h, spoilerFlag(buf))
                 }
                 VOICE -> {
                     val id = bytes(buf, ID_BYTES)
@@ -376,7 +410,7 @@ sealed class AppMessage {
                     val waveform = bytes(buf, Voice.BARS)
                     if (bucket !in Photo.CAPACITY.indices || length !in 1..Photo.CAPACITY[bucket]) return null
                     if (ms !in 1..Voice.MAX_MS) return null
-                    Voice(id, sentAt, ttl, secret, epoch, key, bucket, length, ms, waveform)
+                    Voice(id, sentAt, ttl, secret, epoch, key, bucket, length, ms, waveform, spoilerFlag(buf))
                 }
                 VIDEO -> {
                     val id = bytes(buf, ID_BYTES)
@@ -392,7 +426,7 @@ sealed class AppMessage {
                     val h = buf.short.toInt() and 0xffff
                     if (bucket !in Video.CAPACITY.indices || length !in 1..Video.CAPACITY[bucket]) return null
                     if (ms !in 1..Video.MAX_MS) return null
-                    Video(id, sentAt, ttl, secret, epoch, key, bucket, length, ms, w, h)
+                    Video(id, sentAt, ttl, secret, epoch, key, bucket, length, ms, w, h, spoilerFlag(buf))
                 }
                 else -> null
             }

@@ -20,6 +20,17 @@ object VideoFormat {
      * petit côté, 848 au plus sur le grand, multiples de 16, jamais agrandie. Les proportions sont
      * gardées, à l'arrondi près (le 16:9 donne 848×480 au lieu de 853×480).
      */
+    /**
+     * Débit vidéo visé pour tenir dans [MAX_BYTES] du premier coup : 85 % du plafond, son et
+     * en-têtes déduits, réparti sur la durée réelle, sans dépasser [VIDEO_BPS]. Le réencodage à débit
+     * réduit ne reste qu'en secours, si l'encodeur dépasse nettement sa cible.
+     */
+    fun bitrateFor(durationUs: Long, audioBytes: Int): Int {
+        val seconds = maxOf(1.0, durationUs / 1_000_000.0)
+        val budget = MAX_BYTES * 0.85 - audioBytes - 16 * 1024
+        return minOf(VIDEO_BPS, (budget * 8 / seconds).toInt()).coerceAtLeast(150_000)
+    }
+
     fun outputSize(srcW: Int, srcH: Int, rotation: Int): Pair<Int, Int> {
         val turned = rotation % 180 != 0
         val w = if (turned) srcH else srcW

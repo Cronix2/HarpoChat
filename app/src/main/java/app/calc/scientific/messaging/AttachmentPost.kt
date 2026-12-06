@@ -76,7 +76,7 @@ class AttachmentPost(
     val progress: StateFlow<Map<String, Progress>> = _progress
 
     /** Range la pièce jointe à envoyer avec son message, puis lance le dépôt. Rend l'id du message et le travail. */
-    suspend fun send(threadId: String, data: ByteArray, media: Media): Pair<String, Job> {
+    suspend fun send(threadId: String, data: ByteArray, media: Media, spoiler: Boolean = false): Pair<String, Job> {
         val bucket = (if (media is Media.Video) AppMessage.Video.bucketFor(data.size) else AppMessage.Photo.bucketFor(data.size))
             ?: throw IllegalArgumentException("pièce jointe trop lourde")
         val id = AppMessage.newId().hex()
@@ -97,7 +97,7 @@ class AttachmentPost(
         }
         val body = when (media) { is Media.Voice -> BODY_VOICE; is Media.Video -> BODY_VIDEO; is Media.Photo -> BODY_PHOTO }
         db.withTransaction {
-            messages.insert(MessageEntity(id, threadId, SENDER_ME, body, now, MessageStatus.SENDING.code, if (ttl > 0) now + ttl * 1000 else null))
+            messages.insert(MessageEntity(id, threadId, SENDER_ME, body, now, MessageStatus.SENDING.code, if (ttl > 0) now + ttl * 1000 else null, spoiler = spoiler))
             attachments.insert(row)
             if (media is Media.Video) AttachmentStore.put(db, id, data)
         }
@@ -208,9 +208,9 @@ class AttachmentPost(
             val ttl = msg.expiresAt?.let { (it - msg.time) / 1000 } ?: 0L
             attachments.setState(id, ATT_SENT, clock())
             val m = when (a.kind) {
-                KIND_VOICE -> AppMessage.Voice(id.unhex(), msg.time, ttl, secret, epoch, key, bucket, data.size, a.durationMs, a.waveform ?: ByteArray(AppMessage.Voice.BARS))
-                KIND_VIDEO -> AppMessage.Video(id.unhex(), msg.time, ttl, secret, epoch, key, bucket, data.size, a.durationMs, a.width, a.height)
-                else -> AppMessage.Photo(id.unhex(), msg.time, ttl, secret, epoch, key, bucket, data.size, a.width, a.height)
+                KIND_VOICE -> AppMessage.Voice(id.unhex(), msg.time, ttl, secret, epoch, key, bucket, data.size, a.durationMs, a.waveform ?: ByteArray(AppMessage.Voice.BARS), msg.spoiler)
+                KIND_VIDEO -> AppMessage.Video(id.unhex(), msg.time, ttl, secret, epoch, key, bucket, data.size, a.durationMs, a.width, a.height, msg.spoiler)
+                else -> AppMessage.Photo(id.unhex(), msg.time, ttl, secret, epoch, key, bucket, data.size, a.width, a.height, msg.spoiler)
             }
             sendMessage(a.threadId, id, m)
         } catch (e: CancellationException) {
@@ -246,30 +246,30 @@ class AttachmentPost(
 
         /** Range une photo annoncée (message et ligne « à télécharger ») ; false si déjà reçue ou supprimée. */
         suspend fun store(db: AppDatabase, threadId: String, sender: String, m: AppMessage.Photo, now: Long): Boolean =
-            store(db, threadId, sender, m.id, m.sentAt, m.ttlSeconds, BODY_PHOTO, now) { id ->
+            store(db, threadId, sender, m.id, m.sentAt, m.ttlSeconds, BODY_PHOTO, now, m.spoiler) { id ->
                 AttachmentEntity(id, threadId, m.secret, m.epoch, m.key, m.bucket, m.length, m.width, m.height, ATT_REMOTE, null, now)
             }
 
         /** Range une vidéo annoncée ; false si déjà reçue ou supprimée. */
         suspend fun store(db: AppDatabase, threadId: String, sender: String, m: AppMessage.Video, now: Long): Boolean =
-            store(db, threadId, sender, m.id, m.sentAt, m.ttlSeconds, BODY_VIDEO, now) { id ->
+            store(db, threadId, sender, m.id, m.sentAt, m.ttlSeconds, BODY_VIDEO, now, m.spoiler) { id ->
                 AttachmentEntity(id, threadId, m.secret, m.epoch, m.key, m.bucket, m.length, m.width, m.height, ATT_REMOTE, null, now, KIND_VIDEO, m.durationMs)
             }
 
         /** Range un vocal annoncé ; false si déjà reçu ou supprimé. */
         suspend fun store(db: AppDatabase, threadId: String, sender: String, m: AppMessage.Voice, now: Long): Boolean =
-            store(db, threadId, sender, m.id, m.sentAt, m.ttlSeconds, BODY_VOICE, now) { id ->
+            store(db, threadId, sender, m.id, m.sentAt, m.ttlSeconds, BODY_VOICE, now, m.spoiler) { id ->
                 AttachmentEntity(id, threadId, m.secret, m.epoch, m.key, m.bucket, m.length, 0, 0, ATT_REMOTE, null, now, KIND_VOICE, m.durationMs, m.waveform)
             }
 
         private suspend fun store(
             db: AppDatabase, threadId: String, sender: String, rawId: ByteArray, sentAt: Long, ttlSeconds: Long, body: String, now: Long,
-            attachment: (String) -> AttachmentEntity
+            spoiler: Boolean, attachment: (String) -> AttachmentEntity
         ): Boolean {
             if (Deletions.tombstoned(db, threadId, sender, rawId.hex())) return false
             val row = MessageEntity(
                 rawId.hex(), threadId, sender, body, minOf(sentAt, now), MessageStatus.DELIVERED.code,
-                if (ttlSeconds > 0) now + ttlSeconds * 1000 else null
+                if (ttlSeconds > 0) now + ttlSeconds * 1000 else null, spoiler = spoiler
             )
             if (db.messageDao().insertIfAbsent(row) == -1L) return false
             db.attachmentDao().insert(attachment(row.id))

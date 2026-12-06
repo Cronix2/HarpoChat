@@ -29,6 +29,8 @@ import app.calc.scientific.media.FaceDetector
 import app.calc.scientific.media.PhotoDraft
 import app.calc.scientific.media.Face
 import app.calc.scientific.media.video.VideoDraft
+import app.calc.scientific.ui.theme.Palette
+import app.calc.scientific.ui.theme.ThemeMode
 
 /**
  * Erreur non rattrapée d'une tâche de session (envoi, relève, action de groupe) : notée au journal des
@@ -172,6 +174,7 @@ class AppLock(
                 val db = withContext(Dispatchers.IO) {
                     AppDatabase.open(context, r.dbKey).also { it.openHelper.writableDatabase }
                 }
+                applyTheme(db)
                 _state.value = LockState.Unlocked(
                     Session(context, db, r.dbKey, CoroutineScope(SupervisorJob() + Dispatchers.IO + SESSION_ERRORS), dropBox)
                 )
@@ -187,6 +190,7 @@ class AppLock(
                 val db = withContext(Dispatchers.IO) {
                     AppDatabase.open(context, r.dbKey, AppDatabase.DECOY_NAME).also { it.openHelper.writableDatabase }
                 }
+                applyTheme(db)
                 _state.value = LockState.Unlocked(
                     Session(context, db, r.dbKey, CoroutineScope(SupervisorJob() + Dispatchers.IO + SESSION_ERRORS), dropBox = null, decoy = true)
                 )
@@ -232,7 +236,14 @@ class AppLock(
         if (current is LockState.Unlocked) {
             _state.value = LockState.Locked
             current.session.close()
+            // Le thème de l'espace privé ne doit pas déteindre sur la calculatrice.
+            Palette.mode = ThemeMode.DARK
         }
+    }
+
+    /** Thème de l'espace qui s'ouvre, lu avant l'ouverture pour éviter un éclair de l'autre thème. */
+    private suspend fun applyTheme(db: AppDatabase) {
+        Palette.mode = ThemeMode.of(withContext(Dispatchers.IO) { db.kvDao().get(ChatRepository.KEY_THEME) })
     }
 
     /** Appelé par le cycle de vie du processus (ON_STOP). */

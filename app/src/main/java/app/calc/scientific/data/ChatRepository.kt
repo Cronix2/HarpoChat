@@ -47,12 +47,12 @@ class ChatRepository(
 
     suspend fun markThreadRead(threadId: String) = messages.markThreadRead(threadId)
 
-    suspend fun sendLocal(threadId: String, text: String) {
+    suspend fun sendLocal(threadId: String, text: String, replyTo: String? = null) {
         val body = text.trim()
         if (body.isEmpty()) return
         val id = UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
-        messages.insert(MessageEntity(id, threadId, SENDER_ME, body, now, MessageStatus.SENDING.code, expiry(threadId, now)))
+        messages.insert(MessageEntity(id, threadId, SENDER_ME, body, now, MessageStatus.SENDING.code, expiry(threadId, now), replyTo = replyTo))
         // --- Simulateur de démonstration (remplacé par le transport réel) ---
         scope.launch {
             delay(250)
@@ -116,6 +116,9 @@ class ChatRepository(
         return if (ttl > 0) from + ttl * 1000 else null
     }
 
+    /** Message [id], quel que soit son fil (citation d'un message diffusé depuis une liste). */
+    suspend fun messageUi(id: String): ChatMsg? = messages.get(id)?.toUi()
+
     private fun MessageEntity.toUi() = ChatMsg(
         id = id,
         text = body,
@@ -123,19 +126,23 @@ class ChatRepository(
         isMine = sender == SENDER_ME,
         status = MessageStatus.fromCode(status),
         expiresAt = expiresAt,
-        sender = sender
+        sender = sender,
+        replyTo = replyTo,
+        spoiler = spoiler
     )
 
     companion object {
         const val KEY_DISPLAY_NAME = "display_name"
         const val KEY_IDENTITY_SEED = "identity_seed"
         const val KEY_DEFAULT_EPHEMERAL = "default_ephemeral_seconds"
+        /** Thème de l'espace privé ([app.calc.scientific.ui.theme.ThemeMode.key]). */
+        const val KEY_THEME = "theme"
     }
 }
 
 /** Durées éphémères proposées à l'utilisateur. */
 enum class EphemeralChoice(val seconds: Long, val label: String, val short: String) {
-    OFF(0, "Désactivés", "Off"),
+    OFF(0, "Désactivés", "Non"),
     ONE_HOUR(3_600, "1 heure", "1 h"),
     ONE_DAY(86_400, "24 heures", "24 h"),
     ONE_WEEK(604_800, "7 jours", "7 j");

@@ -26,7 +26,7 @@ class Migration89Test {
             db.execSQL("INSERT INTO attachments (messageId, threadId, secret, epoch, key, bucket, length, width, height, state, data, updatedAt, kind, durationMs, waveform) VALUES ('m1', 'fil', x'01', 5, x'02', 1, 3, 1600, 1200, 5, x'070707', 9, 0, 0, NULL)")
             db.version = 8
         }
-        val db = Room.databaseBuilder(ctx, AppDatabase::class.java, name).addMigrations(AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10).build()
+        val db = Room.databaseBuilder(ctx, AppDatabase::class.java, name).addMigrations(AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10, AppDatabase.MIGRATION_10_11).build()
         try {
             assertArrayEquals(byteArrayOf(7, 7, 7), db.attachmentDao().data("m1"))
             db.attachmentDao().insertPart(AttachmentPartEntity("m1", PART_SEALED, 0, byteArrayOf(1, 2)))

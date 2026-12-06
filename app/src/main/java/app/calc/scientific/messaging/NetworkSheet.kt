@@ -56,7 +56,7 @@ fun NetworkSheet(session: Session, protection: ProtectionLevel, onDismiss: () ->
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = Palette.Sheet,
-        dragHandle = { Box(Modifier.padding(top = 12.dp).width(40.dp).height(4.dp).background(Color(0xFF2E343C), RoundedCornerShape(2.dp))) }
+        dragHandle = { Box(Modifier.padding(top = 12.dp).width(40.dp).height(4.dp).background(Palette.Handle, RoundedCornerShape(2.dp))) }
     ) {
         Column(
             Modifier.navigationBarsPadding().padding(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 20.dp),
@@ -168,7 +168,7 @@ private fun Route(labels: List<String>) {
 @Composable
 private fun Stat(label: String, value: String, modifier: Modifier, accent: Boolean = false, warn: Boolean = false) {
     Column(
-        modifier.background(Color(0xFF181C22), RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 12.dp),
+        modifier.background(Palette.Card, RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Text(label, style = MaterialTheme.typography.labelSmall, color = Palette.Muted)

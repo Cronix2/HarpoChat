@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 package app.calc.scientific.media
 
+import app.calc.scientific.media.video.GpuVideoTranscoder
+import app.calc.scientific.media.video.Transcoder
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaExtractor
@@ -36,8 +38,9 @@ import kotlin.math.PI
 import kotlin.math.sin
 import kotlin.random.Random
 
+/** Traitement processeur ; [GpuVideoTranscoderTest] rejoue les mêmes vérifications sur la carte graphique. */
 @RunWith(AndroidJUnit4::class)
-class VideoTranscoderTest {
+open class VideoTranscoderTest {
     private val ctx = InstrumentationRegistry.getInstrumentation()
     private val detector = FaceDetector(ctx.targetContext)
     @After fun close() = detector.close()
@@ -97,8 +100,10 @@ class VideoTranscoderTest {
         return out.finish()
     }
 
+    protected open fun make(detect: (Bitmap) -> List<Face>, onAttempt: (Int) -> Unit = {}): Transcoder = VideoTranscoder(detect, onAttempt)
+
     private fun transcoder(detect: ((Bitmap) -> List<Face>)? = null) =
-        VideoTranscoder(detect ?: { b -> detector.detect(b, 0.4f) })
+        make(detect ?: { b -> detector.detect(b, 0.4f) })
 
     private fun facesIn(mp4: ByteArray, everyUs: Long = 300_000): List<Int> {
         val counts = ArrayList<Int>()
@@ -122,8 +127,8 @@ class VideoTranscoderTest {
         return (0 until ex.trackCount).map { ex.getTrackFormat(it) }.also { ex.release() }
     }
 
-    private fun run(input: ByteArray, t: VideoTranscoder = transcoder(), bps: Int? = null): VideoResult = runBlocking(Dispatchers.Default) {
-        if (bps == null) t.run(VideoInput.Memory(input), {}) else t.run(VideoInput.Memory(input), {}, bps)
+    private fun run(input: ByteArray, t: Transcoder = transcoder(), bps: Int? = null): VideoResult = runBlocking(Dispatchers.Default) {
+        t.run(VideoInput.Memory(input), {}, bps)
     }
 
     @Test fun visage_masque_dans_la_sortie() {
@@ -187,7 +192,7 @@ class VideoTranscoderTest {
         val noise = I420(848, 480)
         val src = synth(4.0, 848, 480, audio = false, bps = 20_000_000) { rnd.nextBytes(noise.y); rnd.nextBytes(noise.u); rnd.nextBytes(noise.v); noise }
         val calls = ArrayList<Int>()
-        val t = VideoTranscoder({ emptyList() }, onAttempt = { calls += it })
+        val t = make({ emptyList() }, onAttempt = { calls += it })
         try {
             run(src, t, bps = 40_000_000)
             fail("une sortie de plus de 4 Mio aurait dû être refusée")
@@ -198,4 +203,18 @@ class VideoTranscoderTest {
 
     @Suppress("unused")
     private fun ByteBuffer.copy(): ByteArray = ByteArray(remaining()).also { duplicate().get(it) }
+
+    @Test fun duree_du_traitement() {
+        val src = synth(5.0, 1280, 720)
+        val t0 = System.nanoTime()
+        run(src)
+        val ms = (System.nanoTime() - t0) / 1_000_000
+        android.util.Log.i("calc.video", "${javaClass.simpleName} : 5 s de 1280x720 traitées en $ms ms")
+    }
+}
+
+/** Mêmes vérifications, traitement sur la carte graphique en un seul décodage. */
+@RunWith(AndroidJUnit4::class)
+class GpuVideoTranscoderTest : VideoTranscoderTest() {
+    override fun make(detect: (Bitmap) -> List<Face>, onAttempt: (Int) -> Unit): Transcoder = GpuVideoTranscoder(detect, onAttempt)
 }

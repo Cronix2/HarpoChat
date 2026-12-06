@@ -87,7 +87,10 @@ The name **HarpoChat** pays homage to **Harpocrates**, the Greco‑Roman god of 
 - **Background reception** – optional disguised foreground service; messages wait in a sealed drop box until you unlock. Cover traffic keeps flowing at 0.5 packet/s each way, so a message arrives in about 2 s.
 - **Ephemeral messages** – per-conversation lifetime (1 h, 24 h, 7 days); expired messages are securely deleted.
 - **Transformed voice messages** – the voice is resynthesised on the phone before sending: the real pitch is thrown away and replaced by a common artificial one (the intonation is kept, attenuated), the timbre is smoothed and its vocal tract length normalised to a shared reference. The discarded information cannot be recomputed, so the original voice cannot be recovered from the message. The raw recording stays in memory, is never written to storage or replayable, and is wiped as soon as the transformation ends; you preview only the transformed version. Up to 2 minutes, AAC 24 kbit/s, same encrypted transport as photos. Words, accent and turns of phrase remain audible.
-- **Anonymised videos** – up to 30 seconds, from the in-app camera (kept compressed in memory, never written) or from the gallery (read in place). Two passes on the phone: faces are detected about 10 times per second, each mask is held 0.4 s before and after so gaps between detections are filled, then burnt in as solid black shapes while re-encoding at 480p; the voice is resynthesised like voice messages. Everything is re-encoded, so no metadata survives. You preview only the anonymised version. Sent through the same encrypted transport at the 4 MiB tier, paced at 5 chunks per second, with resumable uploads.
+- **Anonymised videos** – up to 30 seconds, from the in-app camera (kept compressed in memory, never written) or from the gallery (read in place). A single decoding pass on the phone, frames processed on the GPU (CPU fallback): faces are detected about 10 times per second, each mask is held 0.4 s before and after so gaps between detections are filled, then burnt in as solid black shapes while re-encoding at 480p; the voice is resynthesised like voice messages. Everything is re-encoded, so no metadata survives. You preview only the anonymised version. Sent through the same encrypted transport at the 4 MiB tier, paced at 5 chunks per second, with resumable uploads.
+- **WhatsApp-style conversation** – status ticks (sent, delivered, read), date separators, swipe a message left for its details or right to reply, quoted replies, text formatting (bold, italic, underline, strikethrough, highlight, quotes) and spoilers on text, photos, videos and voice messages.
+- **Broadcast lists** – one message, encrypted separately for each recipient (up to 20), who receives it in their private conversation and never sees the others; media are uploaded once and only their key is sent to each.
+- **Light and dark themes** – or following the phone; redesigned settings and contact sheet; layouts checked at the largest font size.
 - **Media gallery** – photos and videos in a grid by month, voice messages in a list, per conversation (from the contact or group sheet) or for all conversations. Thumbnails are decoded in memory only.
 - **Visible integrity** – a message whose envelope does not open, or that the encryption session refuses, is never shown: a line in the conversation reports it (at most once an hour). A private message still not delivered after a day shows « pas encore remis », after 7 days « non remis ».
 - **Spying alert** – an active accessibility service can read decrypted messages despite the screenshot block: an unknown one raises an alert with its name, a declared accessibility tool a gentle notice. A touch received through another app's window raises an alert too.
@@ -142,13 +145,13 @@ To build and run **HarpoChat** you will need:
 
 Every merge into `main` publishes new signed APKs in the [GitHub Releases](https://github.com/Cronix2/HarpoChat/releases), each with its SHA-256 checksum:
 
-- `calculator-v1.0.N.apk`: every phone;
-- `calculator-v1.0.N-arm64.apk`: recent 64-bit phones only, about half the size.
+- `calculator-v1.1.N.apk`: every phone;
+- `calculator-v1.1.N-arm64.apk`: recent 64-bit phones only, about half the size.
 
 Check the one you download before installing:
 
 ```sh
-sha256sum -c calculator-v1.0.N.apk.sha256
+sha256sum -c calculator-v1.1.N.apk.sha256
 ```
 
 The app is distributed outside the Play Store: allow installation from your browser or file manager when Android asks. How releases are signed: [`docs/SIGNING.md`](docs/SIGNING.md).
@@ -189,15 +192,11 @@ The debug APK will be generated in `app/build/outputs/apk/debug/`.
 
 ## Project Roadmap
 
-Done: calculator façade and codes, consent-only contacts, Olm encryption, multi-hop mesh, background reception, pseudonymous groups (membership, Megolm messages, contact recognition, mentions), anonymised photos (face detection, masks, in-app camera, encrypted chunked transfer, to contacts and groups), transformed voice messages, anonymised videos, in-person contact verification, local QR scanning, read receipts, wipe after inactivity, admin transfer, header-only upload checks, delete for everyone, screenshot report.
+Done: calculator façade and codes, consent-only contacts, Olm encryption, multi-hop mesh, background reception, pseudonymous groups (membership, Megolm messages, contact recognition, mentions), anonymised photos (face detection, masks, in-app camera, encrypted chunked transfer, to contacts and groups), transformed voice messages, anonymised videos, in-person contact verification, local QR scanning, read receipts, wipe after inactivity, admin transfer, header-only upload checks, delete for everyone, screenshot report, quoted replies, text formatting and spoilers, light theme, GPU video processing, broadcast lists.
 
 Next:
 
-- **Conversation** – status ticks, date separators, swipe for message info or to reply, quoted replies, text formatting, spoilers.
-- **Appearance** – light theme, redesigned settings and contact sheet, accessibility (TalkBack, large fonts).
-- **Faster video** – frame processing on the GPU, a single decoding pass.
-- **Broadcast lists** – one sender, recipients who do not see each other.
-- **Encryption in the core** – the remaining Kotlin cryptography moves to the shared Rust core.
+- **Encryption in the core** – the remaining Kotlin cryptography moves to the shared Rust core (corekit v0.6.0).
 
 ---
 

@@ -1,6 +1,13 @@
 // SPDX-License-Identifier: MIT
 package app.calc.scientific.navigation
 
+import app.calc.scientific.messaging.NewBroadcastScreen
+import app.calc.scientific.ui.theme.Palette
+import androidx.core.view.WindowCompat
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
+import android.app.Activity
 import app.calc.scientific.settings.DecoyCodeScreen
 import app.calc.scientific.settings.IncidentsScreen
 import androidx.activity.compose.BackHandler
@@ -63,6 +70,8 @@ private object Routes {
     const val DECOY = "decoy"
     const val INCIDENTS = "incidents"
     const val NEW_GROUP = "group/new"
+    const val NEW_BROADCAST = "broadcast/new"
+    const val BROADCAST_ADD = "broadcast/{listId}/add"
     const val GROUP_INVITE = "group/{groupId}/invite"
     const val GROUP_INFO = "group/{groupId}"
     const val CAMERA = "camera/{threadId}"
@@ -76,6 +85,7 @@ private object Routes {
     const val THREAD_MEDIA = "media/{threadId}"
     fun chat(id: String) = "chat/$id"
     fun groupInvite(id: String) = "group/$id/invite"
+    fun broadcastAdd(id: String) = "broadcast/$id/add"
     fun groupInfo(id: String) = "group/$id"
     fun camera(id: String) = "camera/$id"
     fun photo(id: String) = "photo/$id"
@@ -93,6 +103,21 @@ private object Routes {
  */
 @Composable
 fun PrivateNavHost(session: Session, appLock: AppLock) {
+    // Icônes des barres système lisibles sur le thème courant ; claires de nouveau à la fermeture.
+    val view = LocalView.current
+    val light = Palette.isLight
+    SideEffect {
+        (view.context as? Activity)?.window?.let { w ->
+            WindowCompat.getInsetsController(w, view).apply { isAppearanceLightStatusBars = light; isAppearanceLightNavigationBars = light }
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            (view.context as? Activity)?.window?.let { w ->
+                WindowCompat.getInsetsController(w, view).apply { isAppearanceLightStatusBars = false; isAppearanceLightNavigationBars = false }
+            }
+        }
+    }
     val nav = rememberNavController()
     val protection = remember { appLock.protectionLevel() }
     val context = LocalContext.current
@@ -151,6 +176,7 @@ fun PrivateNavHost(session: Session, appLock: AppLock) {
                 onOpenThread = { nav.navigate(Routes.chat(it)) },
                 onAddContact = { nav.navigate(Routes.ADD) },
                 onNewGroup = { nav.navigate(Routes.NEW_GROUP) },
+                onNewBroadcast = { nav.navigate(Routes.NEW_BROADCAST) },
                 onOpenSettings = { nav.navigate(Routes.SETTINGS) },
                 onLock = appLock::lock,
                 onOpenMedia = { nav.navigate(Routes.MEDIA) }
@@ -176,7 +202,8 @@ fun PrivateNavHost(session: Session, appLock: AppLock) {
                 onVideo = { nav.navigate(Routes.videoCamera(entry.arguments?.getString("threadId").orEmpty())) },
                 onVideoGallery = { openVideoGallery(entry.arguments?.getString("threadId").orEmpty()) },
                 onOpenVideo = { id -> nav.navigate(Routes.player(id)) },
-                onOpenMedia = { nav.navigate(Routes.media(entry.arguments?.getString("threadId").orEmpty())) }
+                onOpenMedia = { nav.navigate(Routes.media(entry.arguments?.getString("threadId").orEmpty())) },
+                onAddRecipients = { nav.navigate(Routes.broadcastAdd(entry.arguments?.getString("threadId").orEmpty())) }
             )
         }
         composable(Routes.VIDEO_CAMERA, arguments = listOf(navArgument("threadId") { type = NavType.StringType })) { entry ->
@@ -217,10 +244,10 @@ fun PrivateNavHost(session: Session, appLock: AppLock) {
             // Un seul retour, même si « Envoyer » et le retour arrivent ensemble.
             fun leave() { if (nav.currentDestination?.route == Routes.VOICE) nav.popBackStack() }
             VoiceScreen(
-                onSend = { note ->
+                onSend = { note, spoiler ->
                     // Envoi dans la portée de session : il survit à la navigation, pas au verrouillage.
                     session.scope.launch {
-                        runCatching { session.post.attachments.send(threadId, note.adts, AttachmentPost.Media.Voice(note.durationMs, note.waveform)) }
+                        runCatching { session.post.attachments.send(threadId, note.adts, AttachmentPost.Media.Voice(note.durationMs, note.waveform), spoiler) }
                     }
                     leave()
                 },
@@ -237,16 +264,26 @@ fun PrivateNavHost(session: Session, appLock: AppLock) {
             PhotoEditorScreen(
                 session.photo,
                 onClose = ::leave,
-                onSend = { bitmap, masks ->
+                onSend = { bitmap, masks, spoiler ->
                     val threadId = session.photo.threadId
                     // Gravure et envoi dans la portée de session : ils survivent à la navigation, pas au verrouillage.
                     if (threadId != null) session.scope.launch {
                         val jpeg = withContext(Dispatchers.Default) { MaskBaker.render(bitmap, masks) }
-                        runCatching { session.post.attachments.send(threadId, jpeg, AttachmentPost.Media.Photo(bitmap.width, bitmap.height)) }
+                        runCatching { session.post.attachments.send(threadId, jpeg, AttachmentPost.Media.Photo(bitmap.width, bitmap.height), spoiler) }
                     }
                     leave()
                 }
             )
+        }
+        composable(Routes.NEW_BROADCAST) {
+            NewBroadcastScreen(session, listId = null, onBack = { nav.popBackStack() }) { id ->
+                nav.navigate(Routes.chat(id)) { popUpTo(Routes.CONVERSATIONS) }
+            }
+        }
+        composable(Routes.BROADCAST_ADD, arguments = listOf(navArgument("listId") { type = NavType.StringType })) { entry ->
+            NewBroadcastScreen(session, listId = entry.arguments?.getString("listId").orEmpty(), onBack = { nav.popBackStack() }) {
+                nav.popBackStack()
+            }
         }
         composable(Routes.NEW_GROUP) {
             NewGroupScreen(session, groupId = null, onBack = { nav.popBackStack() }) { id ->

@@ -2,8 +2,11 @@
 #
 # Release automatique de l'APK.
 #
-# - Chaque fusion sur `main` qui touche l'application publie une nouvelle version
-#   (v1.0.<numéro d'exécution>) dans les GitHub Releases : APK signé + empreinte SHA-256.
+# - Chaque fusion sur `main` qui touche l'application publie une nouvelle version dans les
+#   GitHub Releases : APK signé + empreinte SHA-256.
+# - Numéro : v<majeur.mineur>.<n>. Le majeur et le mineur viennent de `app/version.txt` ; n compte
+#   les versions déjà publiées sous ce numéro (la première est .0). Le code de version Android
+#   reste le numéro d'exécution, toujours croissant.
 # - Lancement manuel possible depuis l'onglet Actions (« Run workflow »).
 #
 # Secrets requis (Settings > Secrets and variables > Actions) :
@@ -42,9 +45,19 @@ jobs:
     runs-on: ubuntu-latest
     env:
       VERSION_CODE: ${{ github.run_number }}
-      VERSION_NAME: 1.0.${{ github.run_number }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Numéro de version
+        run: |
+          BASE=$(tr -d '[:space:]' < app/version.txt)
+          if ! echo "$BASE" | grep -Eq '^[0-9]+\.[0-9]+$'; then
+            echo "::error::app/version.txt doit contenir <majeur>.<mineur>, reçu « $BASE »"
+            exit 1
+          fi
+          N=$(git ls-remote --tags origin "refs/tags/v$BASE.*" | grep -v '\^{}' | wc -l)
+          echo "VERSION_NAME=$BASE.$N" >> "$GITHUB_ENV"
+          echo "Version : $BASE.$N (code $VERSION_CODE)"
 
       - name: Vérifier les secrets de signature
         env:

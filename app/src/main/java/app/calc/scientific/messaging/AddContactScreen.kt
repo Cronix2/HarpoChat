@@ -164,7 +164,7 @@ private fun Tabs(selected: Int, incoming: Int, onSelect: (Int) -> Unit) {
             val on = i == selected
             Box(
                 Modifier.weight(1f).height(40.dp)
-                    .background(if (on) Color(0xFF233029) else Color.Transparent, RoundedCornerShape(10.dp))
+                    .background(if (on) Palette.MintPanelLine else Color.Transparent, RoundedCornerShape(10.dp))
                     .selectable(selected = on, role = Role.Tab) { onSelect(i) },
                 contentAlignment = Alignment.Center
             ) {

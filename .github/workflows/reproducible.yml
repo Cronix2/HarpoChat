@@ -5,7 +5,7 @@
 # - Lancement manuel seulement (onglet Actions, « Run workflow ») : jamais sur une PR ni à la
 #   fusion, pour ne pas allonger chaque publication.
 # - Recompile, sans clé de signature, le code du tag v<version>, avec le même JDK et les mêmes
-#   numéros de version que la release.
+#   numéros de version que la release (le code de version est lu dans l'APK publié).
 # - Compare le résultat à l'APK publié, signature mise à part (apksigcopier, l'outil de F-Droid) :
 #   la signature de l'APK publié, recopiée sur l'APK recompilé, doit donner un fichier identique
 #   octet pour octet.
@@ -16,7 +16,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version publiée à vérifier, sans le v (exemple : 1.0.57)"
+        description: "Version publiée à vérifier, sans le v (exemple : 1.1.0)"
         type: string
         required: true
 
@@ -40,14 +40,12 @@ jobs:
     env:
       VERSION_NAME: ${{ inputs.version }}
     steps:
-      - name: Numéros de version de la release
+      - name: Forme de la version
         run: |
-          if ! echo "$VERSION_NAME" | grep -Eq '^1\.0\.[0-9]+$'; then
-            echo "::error::Version attendue de la forme 1.0.<numéro>, reçu « $VERSION_NAME »"
+          if ! echo "$VERSION_NAME" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::Version attendue de la forme 1.1.0, reçu « $VERSION_NAME »"
             exit 1
           fi
-          # La release v1.0.N a été construite avec VERSION_CODE = N (numéro d'exécution).
-          echo "VERSION_CODE=${VERSION_NAME##*.}" >> "$GITHUB_ENV"
 
       - uses: actions/checkout@v4
         with:
@@ -61,6 +59,12 @@ jobs:
           gh release download "v$VERSION_NAME" --repo "$GITHUB_REPOSITORY" --dir published \
             --pattern "calculator-v${VERSION_NAME}${{ matrix.suffix }}.apk"
           ls -la published
+          # Code de version de la release, lu dans l'APK publié (numéro d'exécution de la release).
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n1)
+          CODE=$("${BT}aapt2" dump badging published/*.apk | grep -o "versionCode='[0-9]*'" | tr -dc '0-9' | head -n1)
+          if [ -z "$CODE" ]; then echo "::error::Code de version illisible dans l'APK publié"; exit 1; fi
+          echo "Code de version : $CODE"
+          echo "VERSION_CODE=$CODE" >> "$GITHUB_ENV"
 
       - uses: actions/setup-java@v4
         with:

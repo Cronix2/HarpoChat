@@ -9,6 +9,28 @@ import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 
 @Dao
+interface BroadcastDao {
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun add(rows: List<BroadcastMemberEntity>)
+
+    @Query("SELECT threadId FROM broadcast_members WHERE listId = :listId")
+    suspend fun members(listId: String): List<String>
+
+    @Query("SELECT threadId FROM broadcast_members WHERE listId = :listId")
+    fun membersFlow(listId: String): Flow<List<String>>
+
+    @Query("DELETE FROM broadcast_members WHERE listId = :listId AND threadId = :threadId")
+    suspend fun remove(listId: String, threadId: String)
+
+    @Query("DELETE FROM broadcast_members WHERE listId = :listId")
+    suspend fun deleteList(listId: String)
+
+    /** Un contact supprimé quitte toutes les listes. */
+    @Query("DELETE FROM broadcast_members WHERE threadId = :threadId")
+    suspend fun forgetContact(threadId: String)
+}
+
+@Dao
 interface ThreadDao {
     /** Fils des contacts actuels (espace factice). */
     @Query("SELECT threadId FROM peers WHERE peerIdentity IS NOT NULL")
@@ -18,7 +40,8 @@ interface ThreadDao {
     @Query(
         """
         SELECT t.id, t.title, t.createdAt, t.verified, t.ephemeralSeconds, t.kind,
-            (SELECT COUNT(*) FROM group_members g WHERE g.groupId = t.id AND g.`left` = 0) AS memberCount,
+            (SELECT COUNT(*) FROM group_members g WHERE g.groupId = t.id AND g.`left` = 0)
+                + (SELECT COUNT(*) FROM broadcast_members b WHERE b.listId = t.id) AS memberCount,
             EXISTS(SELECT 1 FROM peers p WHERE p.threadId = t.id AND p.peerIdentity IS NULL) AS legacy,
             (SELECT p.peerIdentity FROM peers p WHERE p.threadId = t.id) AS peerIdentity,
             (SELECT m.body   FROM messages m WHERE m.threadId = t.id ORDER BY m.time DESC LIMIT 1) AS lastBody,

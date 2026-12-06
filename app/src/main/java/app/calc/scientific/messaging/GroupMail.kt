@@ -217,7 +217,7 @@ class GroupMail(
             messages.insertIfAbsent(
                 MessageEntity(
                     m.id.hex(), g.id, "$SENDER_RANK${rank}", m.body, minOf(m.sentAt, now), MessageStatus.DELIVERED.code,
-                    if (m.ttlSeconds > 0) now + m.ttlSeconds * 1000 else null
+                    if (m.ttlSeconds > 0) now + m.ttlSeconds * 1000 else null, replyTo = m.replyTo?.hex()
                 )
             )
             return true

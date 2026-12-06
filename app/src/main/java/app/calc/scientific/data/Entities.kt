@@ -21,6 +21,12 @@ data class ThreadEntity(
 
 const val THREAD_CONTACT = 0
 const val THREAD_GROUP = 1
+/** Liste de diffusion : un message part séparément à chaque destinataire, qui ne voit pas les autres. */
+const val THREAD_BROADCAST = 2
+
+/** Destinataire [threadId] (fil d'un contact) de la liste de diffusion [listId]. */
+@Entity(tableName = "broadcast_members", primaryKeys = ["listId", "threadId"])
+data class BroadcastMemberEntity(val listId: String, val threadId: String)
 
 @Entity(
     tableName = "messages",
@@ -34,7 +40,11 @@ data class MessageEntity(
     val time: Long,
     val status: Int,      // 0=SENDING, 1=SENT, 2=DELIVERED, 3=READ
     /** Date de destruction (epoch ms), null si le fil n'est pas éphémère. */
-    val expiresAt: Long? = null
+    val expiresAt: Long? = null,
+    /** Message cité par cette réponse (identifiant local), ou null. */
+    val replyTo: String? = null,
+    /** Média masqué tant qu'on ne le touche pas (spoiler). */
+    @ColumnInfo(defaultValue = "0") val spoiler: Boolean = false
 )
 
 /** Réglages privés (nom affiché, graine d'identité…) : stockés DANS la base chiffrée. */

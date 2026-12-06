@@ -85,7 +85,7 @@ android {
         targetSdk = 36
         // Fournis par la CI de release (numéro d'exécution) ; valeurs de développement sinon.
         versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 1
-        versionName = System.getenv("VERSION_NAME") ?: "1.0-dev"
+        versionName = System.getenv("VERSION_NAME") ?: (file("version.txt").readText().trim() + "-dev")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Version du noyau embarqué (app/core-version.txt), citée dans le journal des incidents.
         val coreTag = file("core-version.txt").takeIf { it.exists() }?.readLines()

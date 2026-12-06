@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 package app.calc.scientific.messaging
 
+import app.calc.scientific.data.THREAD_BROADCAST
+import app.calc.scientific.ui.CapFontScale
 import androidx.compose.ui.draw.alpha
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.LinearEasing
@@ -83,6 +85,7 @@ fun ConversationsScreen(
     onOpenThread: (String) -> Unit,
     onAddContact: () -> Unit,
     onNewGroup: () -> Unit,
+    onNewBroadcast: () -> Unit = {},
     onOpenSettings: () -> Unit,
     onLock: () -> Unit,
     onOpenMedia: () -> Unit = {}
@@ -108,7 +111,7 @@ fun ConversationsScreen(
     Box(Modifier.fillMaxSize().background(Palette.Ink)) {
         LazyColumn(
             Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 120.dp)
+            contentPadding = PaddingValues(bottom = 260.dp)
         ) {
             item(key = "header") {
                 Header(query, { query = it }, net, onLock, onOpenSettings, onNetwork = { showNetwork = true }, onMedia = onOpenMedia)
@@ -139,11 +142,22 @@ fun ConversationsScreen(
                 }
             }
         }
-        Column(
+        CapFontScale { Column(
             Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(20.dp),
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            val broadcastPress = rememberPress()
+            ExtendedFloatingActionButton(
+                onClick = onNewBroadcast,
+                interactionSource = broadcastPress,
+                modifier = Modifier.pressScale(broadcastPress),
+                containerColor = Palette.SurfaceHigh,
+                contentColor = Palette.Text,
+                shape = RoundedCornerShape(28.dp),
+                icon = { Icon(LineIcons.Broadcast, null, Modifier.size(20.dp)) },
+                text = { Text("Nouvelle diffusion", style = MaterialTheme.typography.labelLarge) }
+            )
             val groupPress = rememberPress()
             ExtendedFloatingActionButton(
                 onClick = onNewGroup,
@@ -166,7 +180,7 @@ fun ConversationsScreen(
                 icon = { Icon(LineIcons.Plus, null, Modifier.size(20.dp)) },
                 text = { Text("Ajouter un contact", style = MaterialTheme.typography.labelLarge) }
             )
-        }
+        } }
     }
 
     if (showNetwork) {
@@ -189,7 +203,7 @@ private fun Header(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Conversations", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
+            CapFontScale { Text("Conversations", style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)) }
             IconAction(LineIcons.Image, "Médias", onMedia)
             IconAction(LineIcons.Lock, "Verrouiller", onLock)
             IconAction(LineIcons.Settings, "Réglages", onSettings)
@@ -234,6 +248,7 @@ private fun Header(
 @Composable
 private fun ThreadRow(t: ThreadSummary, names: Map<Int, String>?, onClick: () -> Unit) {
     val group = t.kind == THREAD_GROUP
+    val broadcast = t.kind == THREAD_BROADCAST
     Row(
         Modifier.fillMaxWidth().bouncyClickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -247,18 +262,19 @@ private fun ThreadRow(t: ThreadSummary, names: Map<Int, String>?, onClick: () ->
             }
             val preview = when {
                 t.lastBody == null && group -> if (t.memberCount > 1) "Groupe · ${t.memberCount} membres" else "Groupe"
+                t.lastBody == null && broadcast -> "Diffusion · ${t.memberCount} destinataire${if (t.memberCount > 1) "s" else ""}"
                 t.lastBody == null -> "Nouvelle conversation"
                 t.lastBody == Integrity.REJECTED -> "Message rejeté"
                 t.lastSender?.startsWith("sys:") == true ->
                     if (t.lastBody?.endsWith("recording") == true) "Enregistrement de l'écran signalé" else "Capture d'écran signalée"
                 group -> {
-                    val body = Mentions.plain(t.lastBody) { names?.get(it) }
+                    val body = TextFormat.plain(Mentions.plain(t.lastBody) { names?.get(it) })
                     val author = if (t.lastSender == SENDER_ME) "Vous"
                     else t.lastSender?.removePrefix(GroupMail.SENDER_RANK)?.toIntOrNull()?.let { names?.get(it) } ?: "Membre"
                     "$author : $body"
                 }
-                t.lastSender == SENDER_ME -> "Vous : ${t.lastBody}"
-                else -> t.lastBody
+                t.lastSender == SENDER_ME -> "Vous : ${TextFormat.plain(t.lastBody)}"
+                else -> TextFormat.plain(t.lastBody)
             }
             Text(
                 preview,
@@ -272,8 +288,9 @@ private fun ThreadRow(t: ThreadSummary, names: Map<Int, String>?, onClick: () ->
             Text(shortTime(t.lastTime ?: t.createdAt), style = MaterialTheme.typography.labelSmall, color = Palette.Faint)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (group) Icon(LineIcons.Users, "Groupe", tint = Palette.Muted, modifier = Modifier.size(15.dp))
+                else if (broadcast) Icon(LineIcons.Broadcast, "Liste de diffusion", tint = Palette.Muted, modifier = Modifier.size(15.dp))
                 else if (t.legacy) Chip("Ancien chiffrement", fg = Palette.Muted, bg = Palette.SurfaceHigh)
-                else if (!t.verified) Chip("À vérifier", fg = Palette.Amber, bg = Color(0xFF2A2116))
+                else if (!t.verified) Chip("À vérifier", fg = Palette.Amber, bg = Palette.AmberBg)
                 if (t.ephemeralSeconds > 0) Chip(EphemeralChoice.of(t.ephemeralSeconds).short)
                 if (t.unread > 0) {
                     Box(
