@@ -366,22 +366,24 @@ class PostOffice(
      * Envoie [text] dans le fil [threadId]. Un texte trop long pour un paquet part en plusieurs messages.
      * Les fils de démonstration (sans contact réel) gardent le simulateur local.
      */
-    suspend fun send(threadId: String, text: String) {
+    suspend fun send(threadId: String, text: String, replyTo: String? = null) {
         val body = text.trim()
         if (body.isEmpty()) return
-        if (threads.thread(threadId)?.kind == THREAD_GROUP) return sendToGroup(threadId, body)
-        val peer = pairing.peer(threadId) ?: return repo.sendLocal(threadId, body)
+        if (threads.thread(threadId)?.kind == THREAD_GROUP) return sendToGroup(threadId, body, replyTo)
+        val peer = pairing.peer(threadId) ?: return repo.sendLocal(threadId, body, replyTo)
         if (peer.peerIdentity == null) return // ancien contact : conversation archivée
         val ttl = threads.ephemeralSeconds(threadId) ?: 0L
-        for (part in split(body, AppMessage.MAX_TEXT_BYTES)) {
+        for ((i, part) in splitReply(body, AppMessage.MAX_TEXT_BYTES, replyTo).withIndex()) {
             val id = AppMessage.newId()
             val now = System.currentTimeMillis()
+            // Seule la première partie d'un long texte porte la citation.
+            val cited = replyTo?.takeIf { i == 0 }
             ratchets.use {
                 db.withTransaction {
                     messages.insert(
-                        MessageEntity(id.hex(), threadId, SENDER_ME, part, now, MessageStatus.SENDING.code, if (ttl > 0) now + ttl * 1000 else null)
+                        MessageEntity(id.hex(), threadId, SENDER_ME, part, now, MessageStatus.SENDING.code, if (ttl > 0) now + ttl * 1000 else null, replyTo = cited)
                     )
-                    queue(peer.boxOut, seal(peer, AppMessage.Text(id, now, ttl, part)), id.hex())
+                    queue(peer.boxOut, seal(peer, AppMessage.Text(id, now, ttl, part, cited?.unhex())), id.hex())
                 }
             }
         }
@@ -391,18 +393,19 @@ class PostOffice(
      * Message de groupe : un dépôt dans la boîte partagée (précédé de ma clé de session si elle est neuve).
      * Pas d'accusé de réception dans un groupe : le message passe à « envoyé » à son départ.
      */
-    private suspend fun sendToGroup(groupId: String, body: String) {
+    private suspend fun sendToGroup(groupId: String, body: String, replyTo: String?) {
         val ttl = threads.ephemeralSeconds(groupId) ?: 0L
-        for (part in split(body, GroupEnvelope.MAX_TEXT_BYTES)) {
+        for ((i, part) in splitReply(body, GroupEnvelope.MAX_TEXT_BYTES, replyTo).withIndex()) {
             val id = AppMessage.newId()
             val now = System.currentTimeMillis()
+            val cited = replyTo?.takeIf { i == 0 }
             ratchets.use {
                 db.withTransaction {
                     val g = groupDao.group(groupId) ?: return@withTransaction
-                    val blobs = groupMail.compose(groupId, AppMessage.Text(id, now, ttl, part))
+                    val blobs = groupMail.compose(groupId, AppMessage.Text(id, now, ttl, part, cited?.unhex()))
                     if (blobs.isEmpty()) return@withTransaction
                     messages.insert(
-                        MessageEntity(id.hex(), groupId, SENDER_ME, part, now, MessageStatus.SENDING.code, if (ttl > 0) now + ttl * 1000 else null)
+                        MessageEntity(id.hex(), groupId, SENDER_ME, part, now, MessageStatus.SENDING.code, if (ttl > 0) now + ttl * 1000 else null, replyTo = cited)
                     )
                     val box = GroupEnvelope.keys(g.id.unhex(), g.secret).box
                     // Ordre de la file : la clé de session avant le message.
@@ -634,7 +637,7 @@ class PostOffice(
                 val now = System.currentTimeMillis()
                 val row = MessageEntity(
                     m.id.hex(), peer.threadId, "peer", m.body, minOf(m.sentAt, now), MessageStatus.DELIVERED.code,
-                    if (m.ttlSeconds > 0) now + m.ttlSeconds * 1000 else null
+                    if (m.ttlSeconds > 0) now + m.ttlSeconds * 1000 else null, replyTo = m.replyTo?.hex()
                 )
                 if (messages.insertIfAbsent(row) != -1L) {
                     queue(peer.boxOut, seal(peer, AppMessage.Receipt(listOf(m.id))), null)
@@ -727,24 +730,35 @@ class PostOffice(
         repo.putSetting(KEY_CONTACTS_NAMED, "1")
     }
 
-    private companion object {
-        const val TAG = "calc.post"
+    companion object {
+        private const val TAG = "calc.post"
         /** Durée de conservation d'un blob par les nœuds (spec §7.3). */
-        const val MAX_DAYS = 7
-        const val MAILBOX_TTL_MS = MAX_DAYS * 24 * 3600 * 1000L
+        private const val MAX_DAYS = 7
+        private const val MAILBOX_TTL_MS = MAX_DAYS * 24 * 3600 * 1000L
         /** Le registre des blobs traités couvre leur durée de conservation, plus un jour. */
-        const val SEEN_KEEP_MS = (MAX_DAYS + 1) * 24 * 3600 * 1000L
+        private const val SEEN_KEEP_MS = (MAX_DAYS + 1) * 24 * 3600 * 1000L
         /**
          * Nom envoyé à l'appairage : aucun. Chacun donne au nouveau contact un nom généré, puis le
          * renomme à sa guise ; personne ne choisit le nom sous lequel il apparaît chez l'autre.
          */
-        const val NO_NAME = ""
-        const val KEY_CONTACTS_NAMED = "contacts_named_v1"
+        private const val NO_NAME = ""
+        private const val KEY_CONTACTS_NAMED = "contacts_named_v1"
 
         /** Clair du premier message Olm, envoyé avec l'acceptation. */
-        val HELLO = "calc-hello-v1".toByteArray()
+        private val HELLO = "calc-hello-v1".toByteArray()
 
         /** Découpe [text] en morceaux d'au plus [maxBytes] octets UTF-8, sans couper un caractère. */
+        /**
+         * Découpe d'un texte : une réponse cite le message dans sa première partie, qui a 16 octets
+         * de moins ([AppMessage.MAX_REPLY_TEXT_BYTES]). Les parties suivantes sont des textes ordinaires.
+         */
+        fun splitReply(text: String, maxBytes: Int, replyTo: String?): List<String> {
+            if (replyTo == null) return split(text, maxBytes)
+            val first = split(text, maxBytes - AppMessage.ID_BYTES).first()
+            val rest = text.substring(first.length)
+            return listOf(first) + if (rest.isEmpty()) emptyList() else split(rest, maxBytes)
+        }
+
         fun split(text: String, maxBytes: Int): List<String> {
             val parts = ArrayList<String>()
             val sb = StringBuilder()

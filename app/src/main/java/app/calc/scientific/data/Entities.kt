@@ -34,7 +34,11 @@ data class MessageEntity(
     val time: Long,
     val status: Int,      // 0=SENDING, 1=SENT, 2=DELIVERED, 3=READ
     /** Date de destruction (epoch ms), null si le fil n'est pas éphémère. */
-    val expiresAt: Long? = null
+    val expiresAt: Long? = null,
+    /** Message cité par cette réponse (identifiant local), ou null. */
+    val replyTo: String? = null,
+    /** Média masqué tant qu'on ne le touche pas (spoiler). */
+    @ColumnInfo(defaultValue = "0") val spoiler: Boolean = false
 )
 
 /** Réglages privés (nom affiché, graine d'identité…) : stockés DANS la base chiffrée. */

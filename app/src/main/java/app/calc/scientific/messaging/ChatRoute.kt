@@ -152,7 +152,7 @@ fun ChatRoute(
         messages = messages,
         // Envoi dans la portée de session : il survit à la navigation, pas au verrouillage.
         // Dans un groupe, « @Nom » devient la mention du membre (chacun la verra avec ses propres noms).
-        onSend = { text -> session.scope.launch { post.send(threadId, if (isGroup) Mentions.encode(text, mentionable) else text) } },
+        onSend = { text, replyTo -> session.scope.launch { post.send(threadId, if (isGroup) Mentions.encode(text, mentionable) else text, replyTo) } },
         onEphemeralChange = { c ->
             session.scope.launch { if (isGroup) post.setGroupTtl(threadId, c.seconds) else repo.setEphemeral(threadId, c.seconds) }
         },

@@ -18,7 +18,7 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         GroupEntity::class, GroupMemberEntity::class, GroupInviteEntity::class, GroupSessionEntity::class,
         AttachmentEntity::class, AttachmentPartEntity::class
     ],
-    version = 10,
+    version = 11,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -118,6 +118,14 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** Réponses citées et spoilers des médias (v1.1). */
+        val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `messages` ADD COLUMN `replyTo` TEXT")
+                db.execSQL("ALTER TABLE `messages` ADD COLUMN `spoiler` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         /**
          * Ouvre la base chiffrée avec [key] (32 octets issus du coffre).
          * Appelé uniquement au déverrouillage ; la base est fermée au verrouillage.
@@ -138,7 +146,7 @@ abstract class AppDatabase : RoomDatabase() {
                         db.query("PRAGMA secure_delete = ON").use { it.moveToFirst() }
                     }
                 })
-                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
+                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
                 .fallbackToDestructiveMigration(dropAllTables = true)
                 .build()
         }

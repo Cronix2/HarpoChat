@@ -252,13 +252,13 @@ private fun ThreadRow(t: ThreadSummary, names: Map<Int, String>?, onClick: () ->
                 t.lastSender?.startsWith("sys:") == true ->
                     if (t.lastBody?.endsWith("recording") == true) "Enregistrement de l'écran signalé" else "Capture d'écran signalée"
                 group -> {
-                    val body = Mentions.plain(t.lastBody) { names?.get(it) }
+                    val body = TextFormat.plain(Mentions.plain(t.lastBody) { names?.get(it) })
                     val author = if (t.lastSender == SENDER_ME) "Vous"
                     else t.lastSender?.removePrefix(GroupMail.SENDER_RANK)?.toIntOrNull()?.let { names?.get(it) } ?: "Membre"
                     "$author : $body"
                 }
-                t.lastSender == SENDER_ME -> "Vous : ${t.lastBody}"
-                else -> t.lastBody
+                t.lastSender == SENDER_ME -> "Vous : ${TextFormat.plain(t.lastBody)}"
+                else -> TextFormat.plain(t.lastBody)
             }
             Text(
                 preview,

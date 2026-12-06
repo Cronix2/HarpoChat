@@ -2,6 +2,15 @@
 package app.calc.scientific.ui
 
 import androidx.compose.material3.rememberModalBottomSheetState
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.os.PersistableBundle
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import app.calc.scientific.messaging.ChatDates
+import app.calc.scientific.messaging.TextFormat
+import kotlinx.coroutines.launch
 import app.calc.scientific.messaging.Integrity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -98,8 +107,30 @@ data class ChatMsg(
     /** Date de destruction si le fil est éphémère. */
     val expiresAt: Long? = null,
     /** Auteur tel que stocké (« me », un contact, ou « rank:N » dans un groupe). */
-    val sender: String = ""
+    val sender: String = "",
+    /** Message cité par cette réponse, ou null. */
+    val replyTo: String? = null,
+    /** Média masqué tant qu'on ne le touche pas. */
+    val spoiler: Boolean = false
 )
+
+/** Ligne de la liste d'une conversation : séparateur de jour ou message. */
+internal sealed class ChatRow(val key: String) {
+    class Day(val label: String, key: String) : ChatRow(key)
+    class Msg(val m: ChatMsg) : ChatRow(m.id)
+}
+
+/** Messages entrecoupés d'un séparateur à chaque changement de jour. */
+internal fun chatRows(messages: List<ChatMsg>, now: Long): List<ChatRow> {
+    val out = ArrayList<ChatRow>(messages.size + 8)
+    var prev: Long? = null
+    for (m in messages) {
+        if (prev == null || !ChatDates.sameDay(prev, m.time)) out += ChatRow.Day(ChatDates.dayLabel(m.time, now), "day-" + m.id)
+        out += ChatRow.Msg(m)
+        prev = m.time
+    }
+    return out
+}
 
 /* ---------- Écran ---------- */
 
@@ -109,7 +140,8 @@ fun ChatScreen(
     verified: Boolean,
     ephemeral: EphemeralChoice,
     messages: List<ChatMsg>,
-    onSend: (String) -> Unit,
+    /** Envoi d'un texte, et du message cité s'il s'agit d'une réponse. */
+    onSend: (String, String?) -> Unit,
     onEphemeralChange: (EphemeralChoice) -> Unit,
     onBack: () -> Unit,
     /** Remplace la ligne « Messages conservés » (par exemple « 3 membres »). */
@@ -162,19 +194,41 @@ fun ChatScreen(
     onDeleteForMe: ((String) -> Unit)? = null
 ) {
     var acting by remember { mutableStateOf<ChatMsg?>(null) }
+    var info by remember { mutableStateOf<ChatMsg?>(null) }
+    var replying by remember { mutableStateOf<ChatMsg?>(null) }
+    var revealed by remember { mutableStateOf(setOf<String>()) }
     var viewing by remember { mutableStateOf<String?>(null) }
     // Valeur avec sélection : choisir une mention replace le curseur en fin de texte.
     var field by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
     val draft = field.text
     var showAttach by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val ctx = LocalContext.current
+    val byId = remember(messages) { messages.associateBy { it.id } }
+    val rows = remember(messages) { chatRows(messages, System.currentTimeMillis()) }
+    val head = if (showTrust) 1 else 0
     // Premier affichage des messages : en place d'un coup (ni fondu en cascade, ni défilement depuis le haut).
     // Ensuite, chaque nouveau message arrive en fondu et la liste glisse jusqu'à lui.
     var settled by remember { mutableStateOf(false) }
     LaunchedEffect(messages.size) {
         if (messages.isEmpty()) return@LaunchedEffect
-        if (settled) listState.animateScrollToItem(messages.size) else { listState.scrollToItem(messages.size); settled = true }
+        val last = head + rows.size - 1
+        if (settled) listState.animateScrollToItem(last) else { listState.scrollToItem(last); settled = true }
     }
+    fun mediaLabel(id: String): String? = when {
+        photoOf(id) != null -> "Photo"
+        voiceOf(id) != null -> "Message vocal"
+        videoOf(id) != null -> "Vidéo"
+        else -> null
+    }
+    fun authorName(m: ChatMsg): String = if (m.isMine) "Vous" else authorOf?.invoke(m) ?: title
+    fun reveal(id: String) { revealed = revealed + id }
+    fun jumpTo(id: String) {
+        val i = rows.indexOfFirst { it is ChatRow.Msg && it.m.id == id }
+        if (i >= 0) scope.launch { listState.animateScrollToItem(head + i) }
+    }
+    val canWrite = inputNotice == null
 
     NoKeyboardLearning {
         Column(Modifier.fillMaxSize().background(Palette.Ink).imePadding()) {
@@ -187,24 +241,42 @@ fun ChatScreen(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp)
             ) {
                 if (showTrust) item(key = "trust") { TrustLine(verified, onVerify) }
-                items(messages, key = { it.id }) { m ->
+                items(rows, key = { it.key }) { row ->
                     // Une bulle arrive en fondu et pousse les autres avec un léger ressort.
                     Box(if (settled) Modifier.animateItem(Motion.soft(), Motion.soft(IntOffset.VisibilityThreshold), Motion.soft()) else Modifier) {
-                        if (m.sender.startsWith(SYSTEM_PREFIX)) {
-                            SystemLine(systemText(m, title, authorOf), alert = m.text == Integrity.REJECTED)
-                        } else {
-                            Bubble(
-                                m, if (m.isMine) null else authorOf?.invoke(m), mentionName, photoOf(m.id), loadPhoto,
-                                onLongPress = if (onDeleteForMe != null) ({ acting = m }) else null,
-                                voice = voiceOf(m.id),
-                                voicePlaying = voicePlaying == m.id,
-                                voiceProgress = voiceProgress,
-                                onVoiceTap = { onVoiceTap(m.id) },
-                                video = videoOf(m.id),
-                                loadVideo = loadVideo,
-                                onVideoTap = { onVideoTap(m.id) }
-                            ) { p ->
-                                if (p.state == PhotoState.READY) viewing = m.id else onPhotoAction(m.id)
+                        when (row) {
+                            is ChatRow.Day -> DaySeparator(row.label)
+                            is ChatRow.Msg -> {
+                                val m = row.m
+                                if (m.sender.startsWith(SYSTEM_PREFIX)) {
+                                    SystemLine(systemText(m, title, authorOf), alert = m.text == Integrity.REJECTED)
+                                } else {
+                                    val cited = m.replyTo?.let { byId[it] }
+                                    SwipeToAct(
+                                        fullDate = swipeDate(m.time),
+                                        onReply = if (canWrite) ({ replying = m }) else null,
+                                        onInfo = { info = m }
+                                    ) {
+                                        Bubble(
+                                            m, if (m.isMine) null else authorOf?.invoke(m), mentionName, photoOf(m.id), loadPhoto,
+                                            onLongPress = { acting = m },
+                                            voice = voiceOf(m.id),
+                                            voicePlaying = voicePlaying == m.id,
+                                            voiceProgress = voiceProgress,
+                                            onVoiceTap = { onVoiceTap(m.id) },
+                                            video = videoOf(m.id),
+                                            loadVideo = loadVideo,
+                                            onVideoTap = { onVideoTap(m.id) },
+                                            quote = m.replyTo?.let { id ->
+                                                Triple(cited?.let(::authorName), cited?.let { quotePreview(it, ::mediaLabel) }, cited?.let { { jumpTo(id) } })
+                                            },
+                                            revealed = m.id in revealed,
+                                            onReveal = { reveal(m.id) }
+                                        ) { p ->
+                                            if (p.state == PhotoState.READY) viewing = m.id else onPhotoAction(m.id)
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -228,10 +300,34 @@ fun ChatScreen(
                         field = TextFieldValue(text, TextRange(text.length))
                     }
                 }
+                AnimatedVisibility(
+                    visible = replying != null,
+                    enter = expandVertically(Motion.soft(IntSize.VisibilityThreshold)) + fadeIn(),
+                    exit = shrinkVertically(Motion.soft(IntSize.VisibilityThreshold)) + fadeOut()
+                ) {
+                    replying?.let { r -> ReplyPreview(authorName(r), quotePreview(r, ::mediaLabel)) { replying = null } }
+                }
+                // Texte sélectionné : la barre de mise en forme apparaît au-dessus de la saisie.
+                AnimatedVisibility(
+                    visible = !field.selection.collapsed,
+                    enter = expandVertically(Motion.soft(IntSize.VisibilityThreshold)) + fadeIn(),
+                    exit = shrinkVertically(Motion.soft(IntSize.VisibilityThreshold)) + fadeOut()
+                ) {
+                    FormatBar(
+                        onStyle = { st ->
+                            val (t, sel) = TextFormat.wrap(field.text, field.selection.start, field.selection.end, st)
+                            field = TextFieldValue(t, TextRange(sel.first, sel.last + 1))
+                        },
+                        onQuote = {
+                            val (t, sel) = TextFormat.quote(field.text, field.selection.start, field.selection.end)
+                            field = TextFieldValue(t, TextRange(sel.first, sel.last + 1))
+                        }
+                    )
+                }
                 Composer(
                     draft = field,
                     onDraft = { field = it },
-                    onSend = { onSend(draft.trim()); field = TextFieldValue("") },
+                    onSend = { onSend(draft.trim(), replying?.id); field = TextFieldValue(""); replying = null },
                     onAttach = { showAttach = true },
                     // Micro de la barre de saisie : directement l'enregistrement, sinon la feuille.
                     onMic = onVoice ?: { showAttach = true }
@@ -241,13 +337,18 @@ fun ChatScreen(
     }
     viewing?.let { id -> PhotoViewer(id, loadPhoto) { viewing = null } }
     acting?.let { m ->
+        val media = mediaLabel(m.id) != null
         MessageActions(
             mine = m.isMine,
             onDismiss = { acting = null },
+            onReply = if (canWrite) ({ acting = null; replying = m }) else null,
+            onCopy = if (media) null else ({ acting = null; copySensitive(ctx, TextFormat.plain(m.text, hideSpoilers = false)) }),
+            onInfo = { acting = null; info = m },
             onDeleteForEveryone = onDeleteForEveryone?.takeIf { m.isMine }?.let { f -> { acting = null; f(m.id) } },
-            onDeleteForMe = { acting = null; onDeleteForMe?.invoke(m.id) }
+            onDeleteForMe = onDeleteForMe?.let { f -> { acting = null; f(m.id) } }
         )
     }
+    info?.let { m -> MessageInfoSheet(m, if (m.isMine) null else authorName(m), private = mentionName == null) { info = null } }
     if (showAttach) AttachSheet(
         onDismiss = { showAttach = false },
         onCamera = onCamera?.let { f -> { showAttach = false; f() } },
@@ -256,6 +357,17 @@ fun ChatScreen(
         onVideo = onVideo?.let { f -> { showAttach = false; f() } },
         onVideoGallery = onVideoGallery?.let { f -> { showAttach = false; f() } }
     )
+}
+
+/** Date affichée en glissant une bulle vers la gauche : « 6 déc. » et l'heure. */
+private fun swipeDate(t: Long): String = SimpleDateFormat("d MMM\nHH:mm", Locale.FRENCH).format(Date(t))
+
+/** Copie marquée sensible : Android 13+ n'en affiche pas l'aperçu. */
+private fun copySensitive(ctx: Context, text: String) {
+    val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    val clip = ClipData.newPlainText("", text)
+    clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+    cm.setPrimaryClip(clip)
 }
 
 @Composable
@@ -382,6 +494,10 @@ private fun Bubble(
     video: VideoUi? = null,
     loadVideo: suspend (String) -> ByteArray? = { null },
     onVideoTap: () -> Unit = {},
+    /** Message cité : auteur, aperçu (null : indisponible) et saut vers lui. */
+    quote: Triple<String?, String?, (() -> Unit)?>? = null,
+    revealed: Boolean = false,
+    onReveal: () -> Unit = {},
     onPhotoTap: (PhotoUi) -> Unit = {}
 ) {
     val shape = if (m.isMine) RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp) else RoundedCornerShape(20.dp, 20.dp, 20.dp, 6.dp)
@@ -396,36 +512,31 @@ private fun Bubble(
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             if (author != null) Text(author, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), color = Palette.Mint)
+            if (quote != null) QuoteBox(quote.first, quote.second, quote.third)
             val textColor = if (m.isMine) Palette.MintText.copy(alpha = 0.95f) else Palette.Text
+            val veiled = m.spoiler && !revealed
             if (photo != null) {
-                PhotoContent(m.id, photo, m.isMine, loadPhoto, onLongPress) { onPhotoTap(photo) }
+                SpoilerCover(veiled, onReveal) { PhotoContent(m.id, photo, m.isMine, loadPhoto, onLongPress) { onPhotoTap(photo) } }
             } else if (voice != null) {
-                VoiceContent(voice, m.isMine, voicePlaying, voiceProgress, onLongPress, onVoiceTap)
+                SpoilerCover(veiled, onReveal) { VoiceContent(voice, m.isMine, voicePlaying, voiceProgress, onLongPress, onVoiceTap) }
             } else if (video != null) {
-                VideoContent(m.id, video, m.isMine, loadVideo, onLongPress, onVideoTap)
-            } else if (mentionName == null) {
-                Text(m.text, style = MaterialTheme.typography.bodyMedium, color = textColor)
+                SpoilerCover(veiled, onReveal) { VideoContent(m.id, video, m.isMine, loadVideo, onLongPress, onVideoTap) }
             } else {
-                Text(withMentions(m.text, mentionName), style = MaterialTheme.typography.bodyMedium, color = textColor)
+                FormattedText(m.text, textColor, mentionName, revealed, onReveal)
             }
-            Text(
-                // Conversation privée (pas de mentions) : un message jamais remis est signalé.
-                meta(m, private = mentionName == null),
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize * 0.92f),
-                color = if (m.isMine) Palette.MintBubbleMeta else Palette.Faint,
-                modifier = Modifier.align(Alignment.End)
-            )
-        }
-    }
-}
-
-/** Mentions affichées « @Nom » selon les noms de ce téléphone, en couleur d'accent. */
-private fun withMentions(body: String, nameOf: (Int) -> String?): AnnotatedString = buildAnnotatedString {
-    Mentions.parse(body).forEach { p ->
-        when (p) {
-            is Mentions.Part.Text -> append(p.text)
-            is Mentions.Part.Mention -> withStyle(SpanStyle(color = Palette.Mint, fontWeight = FontWeight.SemiBold)) {
-                append("@" + (nameOf(p.rank) ?: "Membre"))
+            val metaColor = if (m.isMine) Palette.MintBubbleMeta else Palette.Faint
+            Row(
+                Modifier.align(Alignment.End),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    // Conversation privée (pas de mentions) : un message jamais remis est signalé.
+                    meta(m, private = mentionName == null),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize * 0.92f),
+                    color = metaColor
+                )
+                if (m.isMine) StatusTicks(m.status, metaColor)
             }
         }
     }
@@ -448,9 +559,10 @@ private fun MentionSuggestions(names: List<String>, onPick: (String) -> Unit) {
     }
 }
 
+/** Heure, alerte de non-remise éventuelle et durée de vie restante ; l'état est donné par les coches. */
 private fun meta(m: ChatMsg, private: Boolean): String {
     val parts = mutableListOf(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(m.time)))
-    if (m.isMine) parts += (if (private) Integrity.deliveryNote(m.status.code, m.time, System.currentTimeMillis()) else null) ?: m.status.label
+    if (m.isMine && private) Integrity.deliveryNote(m.status.code, m.time, System.currentTimeMillis())?.let { parts += it }
     m.expiresAt?.let { parts += "disparaît dans ${remaining(it - System.currentTimeMillis())}" }
     return parts.joinToString(" · ")
 }
@@ -582,22 +694,37 @@ private fun SystemLine(text: String, alert: Boolean = false) {
     }
 }
 
-/** Actions d'un message : supprimer pour tout le monde (mes messages), ou pour moi. */
+/** Actions d'un message (appui long) : répondre, copier, infos, supprimer. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MessageActions(mine: Boolean, onDismiss: () -> Unit, onDeleteForEveryone: (() -> Unit)?, onDeleteForMe: () -> Unit) {
+private fun MessageActions(
+    mine: Boolean,
+    onDismiss: () -> Unit,
+    onReply: (() -> Unit)?,
+    onCopy: (() -> Unit)?,
+    onInfo: () -> Unit,
+    onDeleteForEveryone: (() -> Unit)?,
+    onDeleteForMe: (() -> Unit)?
+) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Palette.Sheet) {
-        Column(Modifier.navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Message", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = 4.dp))
-            if (onDeleteForEveryone != null) {
-                SecondaryButton("Supprimer pour tout le monde", onDeleteForEveryone, Modifier.fillMaxWidth(), danger = true, icon = LineIcons.Trash)
-            }
-            SecondaryButton("Supprimer pour moi", onDeleteForMe, Modifier.fillMaxWidth(), icon = LineIcons.Trash)
-            Text(
-                if (mine) "Pour tout le monde : le message disparaît aussi chez les autres, sans laisser de trace."
-                else "Vous ne pouvez supprimer chez les autres que vos propres messages.",
-                style = MaterialTheme.typography.bodySmall, color = Palette.Faint
-            )
+        Column(Modifier.navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            if (onReply != null) ActionRow(LineIcons.Reply, "Répondre", onReply)
+            if (onCopy != null) ActionRow(LineIcons.Copy, "Copier", onCopy)
+            ActionRow(LineIcons.Info, "Infos", onInfo)
+            if (onDeleteForEveryone != null) ActionRow(LineIcons.Trash, "Supprimer pour tout le monde", onDeleteForEveryone, danger = true)
+            if (onDeleteForMe != null) ActionRow(LineIcons.Trash, if (mine) "Supprimer pour moi" else "Supprimer", onDeleteForMe, danger = onDeleteForEveryone == null)
         }
+    }
+}
+
+@Composable
+private fun ActionRow(icon: ImageVector, label: String, onClick: () -> Unit, danger: Boolean = false) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(14.dp)).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Icon(icon, null, tint = if (danger) Palette.Danger else Palette.TextSoft, modifier = Modifier.size(20.dp))
+        Text(label, style = MaterialTheme.typography.bodyLarge, color = if (danger) Palette.Danger else Palette.Text)
     }
 }

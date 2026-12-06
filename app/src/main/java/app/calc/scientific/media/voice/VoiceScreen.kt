@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 package app.calc.scientific.media.voice
 
+import app.calc.scientific.ui.SpoilerToggle
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
@@ -73,7 +74,8 @@ private sealed class Stage {
  * verrouillage, qui le détruit) arrête tout et efface les tampons.
  */
 @Composable
-fun VoiceScreen(onSend: (VoiceNote) -> Unit, onClose: () -> Unit, onExternal: (Boolean) -> Unit) {
+fun VoiceScreen(onSend: (VoiceNote, Boolean) -> Unit, onClose: () -> Unit, onExternal: (Boolean) -> Unit) {
+    var spoiler by remember { mutableStateOf(false) }
     BackHandler(onBack = onClose)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -151,8 +153,8 @@ fun VoiceScreen(onSend: (VoiceNote) -> Unit, onClose: () -> Unit, onExternal: (B
                     Stage.Recording -> Recording(recorder) { finish() }
                     is Stage.Morphing -> Morphing(s.progress)
                     is Stage.Preview -> Preview(
-                        s.note, player,
-                        onSend = { player.stop(); onSend(s.note) },
+                        s.note, player, spoiler, { spoiler = it },
+                        onSend = { player.stop(); onSend(s.note, spoiler) },
                         onDiscard = ::discard
                     )
                 }
@@ -199,7 +201,7 @@ private fun Morphing(progress: Float) {
 }
 
 @Composable
-private fun Preview(note: VoiceNote, player: VoicePlayer, onSend: () -> Unit, onDiscard: () -> Unit) {
+private fun Preview(note: VoiceNote, player: VoicePlayer, spoiler: Boolean, onSpoiler: (Boolean) -> Unit, onSend: () -> Unit, onDiscard: () -> Unit) {
     val playing by player.playing.collectAsState()
     val position by player.position.collectAsState()
     val isPlaying = playing == PREVIEW
@@ -208,6 +210,7 @@ private fun Preview(note: VoiceNote, player: VoicePlayer, onSend: () -> Unit, on
     })
     Waveform(note.waveform, if (isPlaying) position else 0f, Palette.Mint, Modifier.fillMaxWidth().height(36.dp))
     Text(duration(note.durationMs), style = MaterialTheme.typography.titleMedium, color = Palette.Text)
+    SpoilerToggle(spoiler, onSpoiler)
     PrimaryButton("Envoyer", onSend, Modifier.fillMaxWidth(), icon = LineIcons.Send)
     SecondaryButton("Supprimer", onDiscard, Modifier.fillMaxWidth(), danger = true, icon = LineIcons.Trash)
 }

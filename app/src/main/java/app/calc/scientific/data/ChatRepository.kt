@@ -47,12 +47,12 @@ class ChatRepository(
 
     suspend fun markThreadRead(threadId: String) = messages.markThreadRead(threadId)
 
-    suspend fun sendLocal(threadId: String, text: String) {
+    suspend fun sendLocal(threadId: String, text: String, replyTo: String? = null) {
         val body = text.trim()
         if (body.isEmpty()) return
         val id = UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
-        messages.insert(MessageEntity(id, threadId, SENDER_ME, body, now, MessageStatus.SENDING.code, expiry(threadId, now)))
+        messages.insert(MessageEntity(id, threadId, SENDER_ME, body, now, MessageStatus.SENDING.code, expiry(threadId, now), replyTo = replyTo))
         // --- Simulateur de démonstration (remplacé par le transport réel) ---
         scope.launch {
             delay(250)
@@ -123,7 +123,9 @@ class ChatRepository(
         isMine = sender == SENDER_ME,
         status = MessageStatus.fromCode(status),
         expiresAt = expiresAt,
-        sender = sender
+        sender = sender,
+        replyTo = replyTo,
+        spoiler = spoiler
     )
 
     companion object {

@@ -217,10 +217,10 @@ fun PrivateNavHost(session: Session, appLock: AppLock) {
             // Un seul retour, même si « Envoyer » et le retour arrivent ensemble.
             fun leave() { if (nav.currentDestination?.route == Routes.VOICE) nav.popBackStack() }
             VoiceScreen(
-                onSend = { note ->
+                onSend = { note, spoiler ->
                     // Envoi dans la portée de session : il survit à la navigation, pas au verrouillage.
                     session.scope.launch {
-                        runCatching { session.post.attachments.send(threadId, note.adts, AttachmentPost.Media.Voice(note.durationMs, note.waveform)) }
+                        runCatching { session.post.attachments.send(threadId, note.adts, AttachmentPost.Media.Voice(note.durationMs, note.waveform), spoiler) }
                     }
                     leave()
                 },
@@ -237,12 +237,12 @@ fun PrivateNavHost(session: Session, appLock: AppLock) {
             PhotoEditorScreen(
                 session.photo,
                 onClose = ::leave,
-                onSend = { bitmap, masks ->
+                onSend = { bitmap, masks, spoiler ->
                     val threadId = session.photo.threadId
                     // Gravure et envoi dans la portée de session : ils survivent à la navigation, pas au verrouillage.
                     if (threadId != null) session.scope.launch {
                         val jpeg = withContext(Dispatchers.Default) { MaskBaker.render(bitmap, masks) }
-                        runCatching { session.post.attachments.send(threadId, jpeg, AttachmentPost.Media.Photo(bitmap.width, bitmap.height)) }
+                        runCatching { session.post.attachments.send(threadId, jpeg, AttachmentPost.Media.Photo(bitmap.width, bitmap.height), spoiler) }
                     }
                     leave()
                 }

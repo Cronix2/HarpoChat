@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 package app.calc.scientific.media.video
 
+import app.calc.scientific.ui.SpoilerToggle
 import app.calc.scientific.security.Incidents
 import android.graphics.SurfaceTexture
 import android.media.MediaPlayer
@@ -78,6 +79,7 @@ fun VideoScreen(session: Session, onDone: () -> Unit) {
     var stage by remember { mutableStateOf<Stage>(Stage.Working) }
     var progress by remember { mutableFloatStateOf(0f) }
     var sent by remember { mutableStateOf(false) }
+    var spoiler by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         if (threadId == null || source == null) { onDone(); return@LaunchedEffect }
@@ -134,13 +136,14 @@ fun VideoScreen(session: Session, onDone: () -> Unit) {
                     Player(s.result, Modifier.weight(1f, fill = false))
                     Text(duration(s.result.durationMs) + " · " + megabytes(s.result.mp4.size), style = MaterialTheme.typography.titleSmall, color = Palette.Text)
                     if (s.result.trimmed) Text("Seules les 30 premières secondes sont gardées.", style = MaterialTheme.typography.bodySmall, color = Palette.Amber, textAlign = TextAlign.Center)
+                    SpoilerToggle(spoiler, { spoiler = it })
                     PrimaryButton("Envoyer", {
                         val r = s.result
                         sent = true
                         // Envoi dans la portée de session : il survit à la navigation, pas au verrouillage.
                         session.scope.launch {
                             try {
-                                runCatching { session.post.attachments.send(threadId!!, r.mp4, AttachmentPost.Media.Video(r.durationMs, r.width, r.height)) }
+                                runCatching { session.post.attachments.send(threadId!!, r.mp4, AttachmentPost.Media.Video(r.durationMs, r.width, r.height), spoiler) }
                             } finally {
                                 r.mp4.fill(0) // copiée dans la base chiffrée par l'envoi : la version en mémoire disparaît
                             }

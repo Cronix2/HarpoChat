@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 package app.calc.scientific.media
 
+import app.calc.scientific.ui.SpoilerToggle
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.fadeIn
@@ -76,7 +77,8 @@ private const val MAX_ZOOM = 6f
  * Tout se passe en mémoire ; l'envoi arrive avec le transport des pièces jointes.
  */
 @Composable
-fun PhotoEditorScreen(draft: PhotoDraft<Bitmap>, onClose: () -> Unit, onSend: (Bitmap, List<Mask>) -> Unit) {
+fun PhotoEditorScreen(draft: PhotoDraft<Bitmap>, onClose: () -> Unit, onSend: (Bitmap, List<Mask>, Boolean) -> Unit) {
+    var spoiler by remember { mutableStateOf(false) }
     BackHandler(onBack = onClose)
     val photo = draft.image
     if (photo == null) {
@@ -131,7 +133,8 @@ fun PhotoEditorScreen(draft: PhotoDraft<Bitmap>, onClose: () -> Unit, onSend: (B
                 BrushChoice("Large", large) { large = true }
             }
             // Actif une fois les visages trouvés : ils partent masqués, jamais avant la détection.
-            PrimaryButton("Envoyer", onClick = { state?.let { onSend(photo, it.masks()) } }, enabled = state != null, modifier = Modifier.fillMaxWidth(), icon = LineIcons.Send)
+            SpoilerToggle(spoiler, { spoiler = it })
+            PrimaryButton("Envoyer", onClick = { state?.let { onSend(photo, it.masks(), spoiler) } }, enabled = state != null, modifier = Modifier.fillMaxWidth(), icon = LineIcons.Send)
         }
     }
 }

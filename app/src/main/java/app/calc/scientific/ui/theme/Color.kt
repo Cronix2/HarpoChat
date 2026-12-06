@@ -44,4 +44,11 @@ object Palette {
     val Danger = Color(0xFFFF9B8A)
     val DangerBg = Color(0xFF1A1210)
     val DangerLine = Color(0xFF4A2A26)
+
+    // Conversation
+    val ReadTick = Color(0xFF7FD3FF)
+    val Highlight = Color(0xFF6B5A1E)
+    val OnHighlight = Color(0xFFFFF4CC)
+    val QuoteBg = Color(0x22000000)
+    val SpoilerVeil = Color(0xFF232930)
 }
