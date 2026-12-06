@@ -79,12 +79,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 @Composable
-fun SettingsScreen(session: Session, appLock: AppLock, onBack: () -> Unit, onChangeCodes: () -> Unit) {
+fun SettingsScreen(session: Session, appLock: AppLock, onBack: () -> Unit, onChangeCodes: () -> Unit, onDecoy: () -> Unit = {}) {
     val repo = session.repo
     val scope = rememberCoroutineScope()
     val level = remember { appLock.protectionLevel() }
     val defaultTtl by repo.settingFlow(ChatRepository.KEY_DEFAULT_EPHEMERAL).collectAsStateWithLifecycle(initialValue = null)
     var confirmWipe by remember { mutableStateOf(false) }
+    // Code leurre : son existence n'est notée que dans la vraie base (le coffre ne la révèle pas).
+    val decoyOn by repo.settingFlow(KEY_DECOY).collectAsStateWithLifecycle(initialValue = null)
+    var decoyMenu by remember { mutableStateOf(false) }
     var ttlMenu by remember { mutableStateOf(false) }
     var readReceipts by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { readReceipts = ReadReceipts.enabled(session.db) }
@@ -158,57 +161,73 @@ fun SettingsScreen(session: Session, appLock: AppLock, onBack: () -> Unit, onCha
                 Check(if (obscured) "Une fenêtre s'est affichée par-dessus l'app" else "Aucune fenêtre par-dessus l'app", ok = !obscured)
             }
 
-            Group("Codes") {
-                SettingRow("Code secret et code d'effacement", "Modifier", onClick = onChangeCodes)
-                Box {
-                    SettingRow(
-                        "Effacer après une longue inactivité",
-                        if (inactivityDays == 0) "Désactivé" else "$inactivityDays jours",
-                        onClick = { inactivityMenu = true }
-                    )
-                    DropdownMenu(expanded = inactivityMenu, onDismissRequest = { inactivityMenu = false }, containerColor = Palette.Sheet) {
-                        Inactivity.CHOICES.forEach { d ->
-                            DropdownMenuItem(text = { Text(if (d == 0) "Désactivé" else "$d jours sans ouvrir l'espace privé") }, onClick = {
-                                inactivityMenu = false
-                                inactivityDays = d
-                                Inactivity.setDays(ctx, d)
+            if (!session.decoy) {
+                Group("Codes") {
+                    SettingRow("Code secret et code d'effacement", "Modifier", onClick = onChangeCodes)
+                    Box {
+                        SettingRow("Code leurre", if (decoyOn == "1") "Activé" else "Désactivé", onClick = { if (decoyOn == "1") decoyMenu = true else onDecoy() })
+                        DropdownMenu(expanded = decoyMenu, onDismissRequest = { decoyMenu = false }, containerColor = Palette.Sheet) {
+                            DropdownMenuItem(text = { Text("Changer le code leurre") }, onClick = { decoyMenu = false; onDecoy() })
+                            DropdownMenuItem(text = { Text("Retirer le code leurre") }, onClick = {
+                                decoyMenu = false
+                                scope.launch { appLock.clearDecoy(); repo.putSetting(KEY_DECOY, "") }
                             })
                         }
                     }
-                }
-            }
-            Group("Essais ratés") {
-                SettingRow("Bloquer après 5 essais ratés", if (guardOn) "Activé" else "Désactivé", onClick = {
-                    guardOn = !guardOn
-                    AttemptGuard.setEnabled(ctx, guardOn)
-                })
-            }
-            Text(
-                "Après 5 codes faux, l'appui long sur « = » est ignoré 1 minute, puis 5, 15 et 60 minutes. La calculatrice continue de calculer ; le bon code remet le compteur à zéro.",
-                style = MaterialTheme.typography.bodySmall, color = Palette.Faint, modifier = Modifier.padding(horizontal = 4.dp)
-            )
-            Text(
-                "Si l'espace privé n'est pas ouvert pendant ce délai, tout est effacé en silence, comme avec le code d'effacement. Le décompte repart à chaque ouverture.",
-                style = MaterialTheme.typography.bodySmall, color = Palette.Faint, modifier = Modifier.padding(horizontal = 4.dp)
-            )
-            Group("Réception") {
-                SettingRow("Réception en arrière-plan", if (background) "Activée" else "Désactivée", onClick = ::toggleBackground)
-                if (background) {
-                    SettingRow("Réception plus fiable", if (unrestricted) "Activée" else "À autoriser", onClick = {
-                        if (!unrestricted) {
-                            appLock.expectExternalActivity(true)
-                            askBattery.launch(batteryIntent(ctx))
+                    Box {
+                        SettingRow(
+                            "Effacer après une longue inactivité",
+                            if (inactivityDays == 0) "Désactivé" else "$inactivityDays jours",
+                            onClick = { inactivityMenu = true }
+                        )
+                        DropdownMenu(expanded = inactivityMenu, onDismissRequest = { inactivityMenu = false }, containerColor = Palette.Sheet) {
+                            Inactivity.CHOICES.forEach { d ->
+                                DropdownMenuItem(text = { Text(if (d == 0) "Désactivé" else "$d jours sans ouvrir l'espace privé") }, onClick = {
+                                    inactivityMenu = false
+                                    inactivityDays = d
+                                    Inactivity.setDays(ctx, d)
+                                })
+                            }
                         }
+                    }
+                }
+                Text(
+                    "Si l'espace privé n'est pas ouvert pendant ce délai, tout est effacé en silence, comme avec le code d'effacement. Le décompte repart à chaque ouverture.",
+                    style = MaterialTheme.typography.bodySmall, color = Palette.Faint, modifier = Modifier.padding(horizontal = 4.dp)
+                )
+                Group("Essais ratés") {
+                    SettingRow("Bloquer après 5 essais ratés", if (guardOn) "Activé" else "Désactivé", onClick = {
+                        guardOn = !guardOn
+                        AttemptGuard.setEnabled(ctx, guardOn)
                     })
                 }
+                Text(
+                    "Après 5 codes faux, l'appui long sur « = » est ignoré 1 minute, puis 5, 15 et 60 minutes. La calculatrice continue de calculer ; le bon code remet le compteur à zéro.",
+                    style = MaterialTheme.typography.bodySmall, color = Palette.Faint, modifier = Modifier.padding(horizontal = 4.dp)
+                )
+                Group("Réception") {
+                    SettingRow("Réception en arrière-plan", if (background) "Activée" else "Désactivée", onClick = ::toggleBackground)
+                    if (background) {
+                        SettingRow("Réception plus fiable", if (unrestricted) "Activée" else "À autoriser", onClick = {
+                            if (!unrestricted) {
+                                appLock.expectExternalActivity(true)
+                                askBattery.launch(batteryIntent(ctx))
+                            }
+                        })
+                    }
+                }
+                Text(
+                    if (background)
+                        "Les messages arrivent même app verrouillée. Ils restent chiffrés jusqu'à votre code ; vous voyez seulement « Nouveau résultat disponible »."
+                    else
+                        "Désactivée, les messages vous attendent dans le réseau (7 jours au plus) et arrivent à l'ouverture de l'app.",
+                    style = MaterialTheme.typography.bodySmall, color = Palette.Faint, modifier = Modifier.padding(horizontal = 4.dp)
+                )
+                Text(
+                    "Le code leurre, tapé sur la calculatrice puis validé par un appui long, ouvre un espace factice : quelques conversations banales, aucun réseau, aucune trace de celui-ci.",
+                    style = MaterialTheme.typography.bodySmall, color = Palette.Faint, modifier = Modifier.padding(horizontal = 4.dp)
+                )
             }
-            Text(
-                if (background)
-                    "Les messages arrivent même app verrouillée. Ils restent chiffrés jusqu'à votre code ; vous voyez seulement « Nouveau résultat disponible »."
-                else
-                    "Désactivée, les messages vous attendent dans le réseau (7 jours au plus) et arrivent à l'ouverture de l'app.",
-                style = MaterialTheme.typography.bodySmall, color = Palette.Faint, modifier = Modifier.padding(horizontal = 4.dp)
-            )
             Group("Confidentialité") {
                 Box {
                     SettingRow(
@@ -317,3 +336,5 @@ private fun WipeSheet(onDismiss: () -> Unit, onConfirm: () -> Unit) {
 private fun batteryIntent(ctx: Context) =
     Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, "package:${ctx.packageName}".toUri())
 
+/** Réglage de la vraie base : un code leurre a été choisi (« 1 »). */
+const val KEY_DECOY = "decoy_on"

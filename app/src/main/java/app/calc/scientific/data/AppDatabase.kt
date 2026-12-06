@@ -34,6 +34,8 @@ abstract class AppDatabase : RoomDatabase() {
     companion object {
         /** Nom de fichier neutre. */
         const val FILE_NAME = "calc_cache.db"
+        /** Base de l'espace factice (code leurre), toujours présente. */
+        const val DECOY_NAME = "calc_history.db"
 
         @Volatile private var nativeLoaded = false
 

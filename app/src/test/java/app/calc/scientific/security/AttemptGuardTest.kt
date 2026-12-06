@@ -67,4 +67,9 @@ class AttemptGuardTest {
         assertEquals(AttemptGuard.Verdict.OPEN, AttemptGuard.verdict(blocked = false, AttemptGuard.Code.SECRET))
         assertEquals(AttemptGuard.Verdict.FAIL, AttemptGuard.verdict(blocked = false, AttemptGuard.Code.NONE))
     }
+
+    @Test fun le_code_leurre_ouvre_hors_blocage_et_rien_pendant() {
+        assertEquals(AttemptGuard.Verdict.DECOY, AttemptGuard.verdict(blocked = false, AttemptGuard.Code.DECOY))
+        assertEquals(AttemptGuard.Verdict.IGNORE, AttemptGuard.verdict(blocked = true, AttemptGuard.Code.DECOY))
+    }
 }

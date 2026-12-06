@@ -96,4 +96,67 @@ class VaultTest {
         assertFalse(vault.changePins("999999", "650187", "209384"))
         assertTrue(vault.unlock("482913") is Vault.UnlockResult.Secret)
     }
+
+    // ------------------------------------------------------------ code leurre
+
+    private fun decoyShape() = store.map.filterKeys { it.startsWith("r") }.mapValues { it.value.length }
+
+    @Test fun l_emplacement_leurre_existe_toujours_et_garde_sa_forme() {
+        vault.setup("482913", "771045")
+        val empty = decoyShape()
+        assertEquals(setOf("r0", "r1", "r2"), empty.keys)
+        vault.setDecoy("246813")
+        assertEquals(empty, decoyShape())
+    }
+
+    @Test fun le_code_leurre_ouvre_la_base_factice() {
+        vault.setup("482913", "771045")
+        val key = vault.setDecoy("246813")!!
+        val r = vault.unlock("246813")
+        assertTrue(r is Vault.UnlockResult.Decoy)
+        assertArrayEquals(key, (r as Vault.UnlockResult.Decoy).dbKey)
+        // Les deux autres codes ne changent pas.
+        assertTrue(vault.unlock("482913") is Vault.UnlockResult.Secret)
+        assertEquals(Vault.UnlockResult.Duress, vault.unlock("771045"))
+    }
+
+    @Test fun sans_code_leurre_rien_n_ouvre_la_base_factice() {
+        vault.setup("482913", "771045")
+        assertEquals(Vault.UnlockResult.NoMatch, vault.unlock("246813"))
+    }
+
+    @Test fun le_code_leurre_doit_differer_des_deux_autres() {
+        vault.setup("482913", "771045")
+        assertEquals(null, vault.setDecoy("482913"))
+        assertEquals(null, vault.setDecoy("771045"))
+        assertTrue(vault.unlock("482913") is Vault.UnlockResult.Secret)
+    }
+
+    @Test fun retirer_le_code_leurre() {
+        vault.setup("482913", "771045")
+        vault.setDecoy("246813")
+        val shape = decoyShape()
+        vault.clearDecoy()
+        assertEquals(Vault.UnlockResult.NoMatch, vault.unlock("246813"))
+        assertEquals(shape, decoyShape())
+    }
+
+    @Test fun un_changement_de_codes_ne_reprend_pas_le_code_leurre() {
+        vault.setup("482913", "771045")
+        vault.setDecoy("246813")
+        assertTrue(vault.collidesWithDecoy("246813"))
+        assertFalse(vault.collidesWithDecoy("135792"))
+        assertFalse(vault.changePins("482913", "246813", "771045"))
+        assertFalse(vault.changePins("482913", "482913", "246813"))
+        assertTrue(vault.unlock("246813") is Vault.UnlockResult.Decoy)
+    }
+
+    @Test fun une_installation_existante_recoit_son_emplacement_leurre() {
+        vault.setup("482913", "771045")
+        listOf("r0", "r1", "r2").forEach { store.map.remove(it) }
+        assertTrue(vault.ensureDecoySlot())
+        assertEquals(setOf("r0", "r1", "r2"), decoyShape().keys)
+        assertFalse(vault.ensureDecoySlot())
+        assertTrue(vault.unlock("482913") is Vault.UnlockResult.Secret)
+    }
 }

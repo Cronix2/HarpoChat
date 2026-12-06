@@ -55,6 +55,12 @@ import kotlin.math.min
  *
  * 5. Achemine le courrier des boîtes surveillées ([Mailboxes]) : abonnements, relèves, dépôts, ACK.
  */
+/** État affiché par l'espace factice : celui d'un lien ordinaire sur le réseau de test actuel. */
+private val OFFLINE_LOOK = NetworkStatus(
+    NetworkStatus.Phase.ONLINE, totalRelays = 3, activeRelays = 3, loopRttMs = 1_900, loopsSent = 12, loopsReturned = 12,
+    coverTraffic = true, hops = listOf("Entrée", "Relais", "Boîte"), multiHop = true, anonymous = false, gateway = "cb86ae60"
+)
+
 class MeshClient(
     private val scope: CoroutineScope,
     private val rootsProvider: () -> List<FfiRoot> = Roots::load,
@@ -67,8 +73,15 @@ class MeshClient(
     /** Durée pendant laquelle le débit de premier plan est gardé au démarrage du lien (arrière-plan). */
     private val warmupMs: Long = 0,
     /** Rafraîchir l'annuaire périodiquement (pas app verrouillée : rien ne doit revenir sauf les PUSH). */
-    private val refreshDirectory: Boolean = true
+    private val refreshDirectory: Boolean = true,
+    /**
+     * Espace factice (code leurre) : aucune connexion, rien n'est émis. Chaque dépôt est « accepté »
+     * aussitôt, et l'état affiché est celui d'un lien ordinaire.
+     */
+    private val offline: Boolean = false
 ) : LargeTransport {
+    /** Morceaux « déposés » par boîte, en mode [offline] (pour la vérification des envois). */
+    private val offlineChunks = java.util.concurrent.ConcurrentHashMap<String, MutableSet<Int>>()
     /** Silence au-delà duquel le lien est jugé mort : 8 intervalles moyens, 20 s au moins. */
     private val silenceLimitMs = maxOf(20_000L, (8_000 / downRateHz).toLong())
 
@@ -103,9 +116,13 @@ class MeshClient(
     fun setWatches(list: List<Watch>) = mailboxes.setWatches(list)
 
     /** Dépose [blob] dans la boîte [box] ; [onSent] quand toutes les copies ont quitté le téléphone. */
-    fun put(box: ByteArray, blob: ByteArray, onSent: () -> Unit) = mailboxes.put(box, blob, onSent)
+    fun put(box: ByteArray, blob: ByteArray, onSent: () -> Unit) {
+        if (offline) { scope.launch { onSent() }; return }
+        mailboxes.put(box, blob, onSent)
+    }
 
     fun start() {
+        if (offline) { _status.value = OFFLINE_LOOK; return }
         if (job?.isActive == true) return
         job = scope.launch(Dispatchers.IO) { runForever() }
     }
@@ -260,6 +277,11 @@ class MeshClient(
 
     override suspend fun putLarge(box: ByteArray, epoch: Long, blobs: List<ByteArray>, slow: Boolean) {
         if (blobs.isEmpty()) return
+        if (offline) {
+            offlineChunks.getOrPut("${box.hex()}:$epoch") { java.util.concurrent.ConcurrentHashMap.newKeySet() }
+                .addAll(blobs.map { attachmentChunkIndex(it).toInt() })
+            return
+        }
         val left = AtomicInteger(blobs.size)
         val all = CompletableDeferred<Unit>()
         if (slow) slowPuts.incrementAndGet()
@@ -277,6 +299,7 @@ class MeshClient(
     private fun largeRateHz(): Double = CoverSchedule.largeRate(slowPuts.get())
 
     override suspend fun presentChunks(box: ByteArray, epoch: Long): Set<Int>? {
+        if (offline) return offlineChunks["${box.hex()}:$epoch"]?.toSet() ?: emptySet()
         boost(+1)
         try {
             val replicas = mailboxes.replicasOf(box, epoch.toUInt()).orEmpty()
@@ -300,6 +323,7 @@ class MeshClient(
     }
 
     override suspend fun fetchLarge(box: ByteArray, epoch: Long, collector: ChunkCollector, onProgress: (Int) -> Unit): Boolean {
+        if (offline) return false
         boost(+1)
         try {
             var lastProgress = System.currentTimeMillis()

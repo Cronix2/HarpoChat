@@ -41,6 +41,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.Mutex
 import org.corekit.FfiException
+import org.corekit.OlmAccount
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -60,7 +61,8 @@ class PostOffice(
     private val scope: CoroutineScope,
     private val mesh: MeshClient,
     private val repo: ChatRepository,
-    private val dropBox: DropBox,
+    /** Courrier rangé app verrouillée. Nulle pour l'espace factice : il ne doit jamais y toucher. */
+    private val dropBox: DropBox?,
     pickleKey: ByteArray
 ) {
     private val pairing = db.pairingDao()
@@ -135,7 +137,7 @@ class PostOffice(
                 routes = map
                 mesh.setWatches(watches)
                 // Liste lisible app verrouillée, pour la réception en arrière-plan (secrets de relève seulement).
-                runCatching { dropBox.saveWatches(watches) }
+                runCatching { dropBox?.saveWatches(watches) }
                 if (!drained) {
                     drained = true
                     drainDropBox()
@@ -431,6 +433,27 @@ class PostOffice(
     suspend fun deleteLegacyContact(threadId: String): Boolean = LegacyContacts.delete(db, threadId)
 
     /**
+     * Espace factice : contact local, sous un nom généré, avec une vraie session Olm vers un compte
+     * jetable aussitôt détruit. L'envoi fonctionne comme d'habitude ; le lien hors ligne n'émet rien.
+     */
+    suspend fun createLocalContact(verified: Boolean): String = ratchets.use {
+        db.withTransaction {
+            val other = OlmAccount()
+            try {
+                other.generateOneTimeKeys(1u)
+                val identity = other.identityKey()
+                val s = account().createOutboundSession(identity, other.oneTimeKeys().first())
+                val keys = Pairing.PairKeys(Crypto.random(16).hex(), Crypto.random(32), Crypto.random(32), Crypto.random(32), Crypto.random(32))
+                createPeer(keys, GroupNames.contactName(identity), verified = verified, peerIdentity = identity, session = pickle(s))
+                adopt(keys.threadId, s)
+                keys.threadId
+            } finally {
+                other.close()
+            }
+        }
+    }
+
+    /**
      * Supprime le contact actuel [threadId] de ce téléphone. Renvoie le groupe qui l'empêche, ou
      * null une fois fait. Les sessions Olm en mémoire sont oubliées (relues depuis la base au besoin).
      */
@@ -636,6 +659,7 @@ class PostOffice(
     private val drainLock = Mutex()
 
     private suspend fun drainDropBox() = drainLock.withLock {
+        val dropBox = dropBox ?: return@withLock
         for (e in dropBox.pending()) {
             try {
                 onBlob(e.box, e.blob)

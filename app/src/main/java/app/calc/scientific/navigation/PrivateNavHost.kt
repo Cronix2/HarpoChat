@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 package app.calc.scientific.navigation
 
+import app.calc.scientific.settings.DecoyCodeScreen
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -58,6 +59,7 @@ private object Routes {
     const val ADD = "add"
     const val SETTINGS = "settings"
     const val CODES = "codes"
+    const val DECOY = "decoy"
     const val NEW_GROUP = "group/new"
     const val GROUP_INVITE = "group/{groupId}/invite"
     const val GROUP_INFO = "group/{groupId}"
@@ -273,8 +275,9 @@ fun PrivateNavHost(session: Session, appLock: AppLock) {
             )
         }
         composable(Routes.SETTINGS) {
-            SettingsScreen(session, appLock, onBack = { nav.popBackStack() }, onChangeCodes = { nav.navigate(Routes.CODES) })
+            SettingsScreen(session, appLock, onBack = { nav.popBackStack() }, onChangeCodes = { nav.navigate(Routes.CODES) }, onDecoy = { nav.navigate(Routes.DECOY) })
         }
         composable(Routes.CODES) { ChangeCodesScreen(appLock, onBack = { nav.popBackStack() }) }
+        composable(Routes.DECOY) { DecoyCodeScreen(session, appLock, onBack = { nav.popBackStack() }) }
     }
 }

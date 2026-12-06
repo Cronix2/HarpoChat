@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 package app.calc.scientific.security
 
+import app.calc.scientific.messaging.Decoy
+import kotlinx.coroutines.launch
 import android.content.Context
 import app.calc.scientific.bg.BackgroundPrefs
 import app.calc.scientific.bg.ResultService
@@ -40,12 +42,17 @@ class Session internal constructor(
     val db: AppDatabase,
     private val dbKey: ByteArray,
     val scope: CoroutineScope,
-    dropBox: DropBox
+    dropBox: DropBox?,
+    /**
+     * Espace factice ouvert par le code leurre : sa propre base, aucun réseau, aucun accès au courrier
+     * rangé ni aux réglages de l'appareil. Il ressemble en tout au vrai.
+     */
+    val decoy: Boolean = false
 ) {
     val repo = ChatRepository(db, scope).also { it.startExpiryJob() }
 
     /** Lien au mesh : ouvert seulement pendant la session, coupé au verrouillage. */
-    val mesh = MeshClient(scope)
+    val mesh = MeshClient(scope, offline = decoy)
 
     /**
      * Courrier : contacts, demandes, messages. Branché sur le mesh avant son démarrage.
@@ -55,6 +62,8 @@ class Session internal constructor(
 
     init {
         mesh.start()
+        // Première ouverture : conversations crédibles ; ensuite, quelques messages récents si elles ont vieilli.
+        if (decoy) scope.launch { Decoy.prepare(post, db, System.currentTimeMillis()) }
     }
 
     /** Détecteur de visages, chargé au premier usage. */
@@ -124,6 +133,7 @@ class AppLock(
             // Crée le fichier de base avec la nouvelle clé, puis le referme aussitôt.
             withContext(Dispatchers.IO) {
                 AppDatabase.open(context, key).also { it.openHelper.writableDatabase }.close()
+                createDecoyFiller()
             }
             key.fill(0)
         }
@@ -144,6 +154,7 @@ class AppLock(
         val code = when (r) {
             is Vault.UnlockResult.Secret -> AttemptGuard.Code.SECRET
             Vault.UnlockResult.Duress -> AttemptGuard.Code.DURESS
+            is Vault.UnlockResult.Decoy -> AttemptGuard.Code.DECOY
             Vault.UnlockResult.NoMatch -> AttemptGuard.Code.NONE
         }
         when (AttemptGuard.verdict(blocked, code)) {
@@ -157,6 +168,21 @@ class AppLock(
                 )
                 ResultService.clearResult(context)
                 Inactivity.recordUnlock(context)
+                AttemptGuard.save(context, AttemptGuard.succeeded())
+                // Installation antérieure au code leurre : emplacement et base factice créés, remplis au hasard.
+                if (vault.ensureDecoySlot()) withContext(Dispatchers.IO) { createDecoyFiller() }
+                AttemptOutcome.UNLOCKED
+            }
+            AttemptGuard.Verdict.DECOY -> {
+                r as Vault.UnlockResult.Decoy
+                val db = withContext(Dispatchers.IO) {
+                    AppDatabase.open(context, r.dbKey, AppDatabase.DECOY_NAME).also { it.openHelper.writableDatabase }
+                }
+                _state.value = LockState.Unlocked(
+                    Session(context, db, r.dbKey, CoroutineScope(SupervisorJob() + Dispatchers.IO + SESSION_ERRORS), dropBox = null, decoy = true)
+                )
+                // Comme le bon code : compteur des essais remis à zéro. Mais ni le décompte d'inactivité
+                // (les vraies données restent effacées à l'échéance), ni la notification du service.
                 AttemptGuard.save(context, AttemptGuard.succeeded())
                 AttemptOutcome.UNLOCKED
             }
@@ -174,6 +200,7 @@ class AppLock(
             AttemptGuard.Verdict.IGNORE -> {
                 // Clé de base éventuellement déchiffrée : effacée de la mémoire, rien n'est ouvert.
                 (r as? Vault.UnlockResult.Secret)?.dbKey?.fill(0)
+                (r as? Vault.UnlockResult.Decoy)?.dbKey?.fill(0)
                 AttemptOutcome.NO_MATCH
             }
         }
@@ -223,6 +250,39 @@ class AppLock(
 
     /** Après effacement, l'app redevient vierge : au prochain démarrage → configuration. */
     fun isConfigured() = vault.isConfigured()
+
+    // ------------------------------------------------------------ code leurre
+
+    /**
+     * Choisit le code leurre : nouvelle base factice (l'ancienne est supprimée), garnie à sa première
+     * ouverture. Faux si le code est celui d'un des deux autres.
+     */
+    suspend fun setDecoy(pin: String): Boolean = withContext(Dispatchers.Default) {
+        val key = vault.setDecoy(pin) ?: return@withContext false
+        withContext(Dispatchers.IO) {
+            context.deleteDatabase(AppDatabase.DECOY_NAME)
+            AppDatabase.open(context, key, AppDatabase.DECOY_NAME).apply { openHelper.writableDatabase; close() }
+        }
+        key.fill(0)
+        true
+    }
+
+    /** Retire le code leurre : emplacement et base factice remplacés par du hasard (même forme). */
+    suspend fun clearDecoy() = withContext(Dispatchers.Default) {
+        vault.clearDecoy()
+        withContext(Dispatchers.IO) { createDecoyFiller() }
+    }
+
+    /** Le code [pin] est-il le code leurre ? */
+    suspend fun collidesWithDecoy(pin: String): Boolean = withContext(Dispatchers.Default) { vault.collidesWithDecoy(pin) }
+
+    /** Base factice illisible (clé aléatoire oubliée) : sa présence ne dit pas si un code leurre existe. */
+    private fun createDecoyFiller() {
+        context.deleteDatabase(AppDatabase.DECOY_NAME)
+        val key = ByteArray(32).also(java.security.SecureRandom()::nextBytes)
+        AppDatabase.open(context, key, AppDatabase.DECOY_NAME).apply { openHelper.writableDatabase; close() }
+        key.fill(0)
+    }
 
     private fun wipeEverything() {
         lock()
