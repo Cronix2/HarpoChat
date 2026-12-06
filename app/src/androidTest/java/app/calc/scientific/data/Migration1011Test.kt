@@ -33,6 +33,8 @@ class Migration1011Test {
             assertEquals("ancien", m.body)
             assertNull(m.replyTo)
             assertFalse(m.spoiler)
+            // Table des listes de diffusion créée, vide.
+            assertEquals(emptyList<String>(), db.broadcastDao().members("x"))
         } finally {
             db.close()
             ctx.deleteDatabase(name)

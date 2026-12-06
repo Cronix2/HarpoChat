@@ -21,6 +21,12 @@ data class ThreadEntity(
 
 const val THREAD_CONTACT = 0
 const val THREAD_GROUP = 1
+/** Liste de diffusion : un message part séparément à chaque destinataire, qui ne voit pas les autres. */
+const val THREAD_BROADCAST = 2
+
+/** Destinataire [threadId] (fil d'un contact) de la liste de diffusion [listId]. */
+@Entity(tableName = "broadcast_members", primaryKeys = ["listId", "threadId"])
+data class BroadcastMemberEntity(val listId: String, val threadId: String)
 
 @Entity(
     tableName = "messages",

@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: MIT
 package app.calc.scientific.messaging
 
+import app.calc.scientific.ui.ChatMsg
+import app.calc.scientific.ui.GroupLabel
+import app.calc.scientific.ui.IconAction
+import app.calc.scientific.data.ThreadSummary
+import app.calc.scientific.data.THREAD_BROADCAST
 import androidx.compose.foundation.layout.size
 import app.calc.scientific.ui.AvatarArt
 import app.calc.scientific.ui.Avatar
@@ -97,6 +102,7 @@ fun ChatRoute(
     threadId: String,
     onBack: () -> Unit,
     onOpenGroupInfo: (String) -> Unit,
+    onAddRecipients: () -> Unit = {},
     onOpenThread: (String) -> Unit,
     onCamera: () -> Unit = {},
     onGallery: () -> Unit = {},
@@ -144,6 +150,9 @@ fun ChatRoute(
     LaunchedEffect(threadId, messages.size) { session.scope.launch { post.markRead(threadId) } }
 
     val isGroup = thread?.kind == THREAD_GROUP
+    val isBroadcast = thread?.kind == THREAD_BROADCAST
+    val recipients by remember(threadId) { post.broadcastMembers(threadId) }.collectAsStateWithLifecycle(initialValue = emptyList())
+    var showRecipients by remember { mutableStateOf(false) }
     val count = members.count { !it.left }
     // Noms des auteurs tels que je les vois (membres partis compris, pour leurs anciens messages).
     val names = remember(group, members, summaries) {
@@ -155,10 +164,18 @@ fun ChatRoute(
     }
     // Tentative de capture pendant que la conversation est affichée : signalée aux interlocuteurs.
     CaptureWatcher { kind ->
-        val active = if (isGroup) group?.state == GROUP_ACTIVE else thread != null && !legacy
+        val active = if (isGroup) group?.state == GROUP_ACTIVE else thread != null && !legacy && !isBroadcast
         if (active) session.scope.launch { post.reportCapture(threadId, kind) }
     }
+    // Citations d'un message rangé dans un autre fil (une liste de diffusion, chez l'expéditeur).
+    var quoted by remember(threadId) { mutableStateOf(emptyMap<String, ChatMsg>()) }
+    LaunchedEffect(messages) {
+        val known = messages.mapTo(HashSet()) { it.id }
+        val missing = messages.mapNotNull { it.replyTo }.filter { it !in known && it !in quoted }
+        if (missing.isNotEmpty()) quoted = quoted + missing.mapNotNull { id -> repo.messageUi(id)?.let { id to it } }
+    }
     ChatScreen(
+        quoted = quoted,
         title = thread?.title.orEmpty(),
         verified = thread?.verified == true,
         ephemeral = EphemeralChoice.of(thread?.ephemeralSeconds ?: 0),
@@ -172,6 +189,7 @@ fun ChatRoute(
         onBack = onBack,
         // Hors d'un groupe actif (en attente, retiré, dissous), la liste locale n'est plus à jour : pas de compte.
         subtitle = when {
+            isBroadcast -> "Diffusion · ${recipients.size} destinataire${if (recipients.size > 1) "s" else ""}"
             !isGroup -> null
             group?.state != GROUP_ACTIVE -> "Groupe"
             count > 1 -> "$count membres"
@@ -180,6 +198,7 @@ fun ChatRoute(
         // Groupe : la fiche ; contact : sa fiche (renommage et vérification).
         onTitleClick = when {
             isGroup && group != null -> ({ onOpenGroupInfo(threadId) })
+            isBroadcast -> ({ showRecipients = true })
             !isGroup && thread != null -> ({ renaming = true })
             else -> null
         },
@@ -201,8 +220,8 @@ fun ChatRoute(
                 invites.forEach { inv -> InviteCard(inv, session, onOpenThread) }
             }
         }) else null,
-        showTrust = !isGroup && !legacy,
-        onVerify = if (!isGroup && thread != null) onVerify else null,
+        showTrust = !isGroup && !isBroadcast && !legacy,
+        onVerify = if (!isGroup && !isBroadcast && thread != null) onVerify else null,
         onCamera = onCamera,
         onGallery = onGallery,
         photoOf = { photos[it] },
@@ -263,7 +282,22 @@ fun ChatRoute(
         avatar = summaries.firstOrNull { it.id == threadId }?.art(),
         authorOf = if (isGroup) ({ m -> m.sender.removePrefix(GroupMail.SENDER_RANK).toIntOrNull()?.let { names[it] } ?: "Membre" }) else null
     )
-    if (renaming) {
+    if (showRecipients) {
+        BroadcastSheet(
+            title = thread?.title.orEmpty(),
+            recipients = recipients.mapNotNull { id -> summaries.firstOrNull { it.id == id } },
+            onDismiss = { showRecipients = false },
+            onAdd = { showRecipients = false; onAddRecipients() },
+            onRemove = { id -> session.scope.launch { post.removeFromBroadcast(threadId, id) } },
+            onRename = { n -> session.scope.launch { repo.renameThread(threadId, n) } },
+            onDelete = {
+                showRecipients = false
+                val job = session.scope.launch { post.deleteBroadcast(threadId) }
+                uiScope.launch { job.join(); onBack() }
+            }
+        )
+    }
+    if (renaming && !isBroadcast) {
         thread?.let { t ->
             ContactSheet(
                 t.title, t.verified, summaries.firstOrNull { it.id == threadId }?.art(),
@@ -372,6 +406,68 @@ private fun ContactSheet(
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+/** Fiche d'une liste de diffusion : nom, destinataires (retirer, ajouter), suppression de la liste. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BroadcastSheet(
+    title: String,
+    recipients: List<ThreadSummary>,
+    onDismiss: () -> Unit,
+    onAdd: () -> Unit,
+    onRemove: (String) -> Unit,
+    onRename: (String) -> Unit,
+    onDelete: () -> Unit
+) {
+    var draft by remember { mutableStateOf(title) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Palette.Sheet) {
+        Column(
+            Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(LineIcons.Broadcast, null, tint = Palette.Mint, modifier = Modifier.size(24.dp))
+                Text("Liste de diffusion", style = MaterialTheme.typography.titleLarge)
+            }
+            Text("Chacun reçoit vos messages dans sa conversation privée avec vous, sans voir les autres.", style = MaterialTheme.typography.bodySmall, color = Palette.Muted)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(
+                    Modifier.weight(1f).heightIn(min = 48.dp).background(Palette.Surface, RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 13.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    BasicTextField(
+                        value = draft,
+                        onValueChange = { if (it.length <= 40) draft = it.replace("\n", " ") },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = Palette.Text),
+                        cursorBrush = SolidColor(Palette.Mint),
+                        modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Nom de la liste" }
+                    )
+                }
+                if (draft.isNotBlank() && draft.trim() != title) SecondaryButton("Enregistrer", { onRename(draft.trim()) })
+            }
+            GroupLabel("${recipients.size} destinataire${if (recipients.size > 1) "s" else ""}")
+            recipients.forEach { r ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Avatar(r.title, size = 40.dp, highlighted = r.verified, art = r.art())
+                    Text(r.title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                    IconAction(LineIcons.Close, "Retirer ${r.title}", { onRemove(r.id) }, tint = Palette.Muted)
+                }
+            }
+            if (recipients.size < PostOffice.MAX_BROADCAST) SecondaryButton("Ajouter des destinataires", onAdd, Modifier.fillMaxWidth(), icon = LineIcons.Plus)
+            HorizontalDivider(color = Palette.Line)
+            if (!confirmDelete) SecondaryButton("Supprimer la liste", { confirmDelete = true }, Modifier.fillMaxWidth(), danger = true, icon = LineIcons.Trash)
+            else {
+                Text("La liste et ses messages disparaissent de ce téléphone. Les conversations privées restent.", style = MaterialTheme.typography.bodySmall, color = Palette.Muted)
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SecondaryButton("Annuler", { confirmDelete = false }, Modifier.weight(1f))
+                    SecondaryButton("Supprimer", onDelete, Modifier.weight(1f), danger = true)
                 }
             }
         }

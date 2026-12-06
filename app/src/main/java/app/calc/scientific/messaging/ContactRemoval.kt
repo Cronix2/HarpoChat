@@ -45,6 +45,7 @@ object ContactRemoval {
         db.attachmentDao().purgeOrphans()
         db.groupDao().deleteInvitesWith(threadId)
         db.groupDao().forgetContact(threadId)
+        db.broadcastDao().forgetContact(threadId)
         db.pairingDao().deletePeer(threadId)
         db.threadDao().delete(threadId)
     }

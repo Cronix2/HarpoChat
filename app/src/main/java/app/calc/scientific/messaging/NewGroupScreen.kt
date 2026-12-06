@@ -134,6 +134,82 @@ fun NewGroupScreen(session: Session, groupId: String?, onBack: () -> Unit, onDon
     }
 }
 
+/**
+ * Création d'une liste de diffusion ([listId] nul) ou ajout de destinataires à une liste
+ * existante. Chaque destinataire reçoit les messages dans sa conversation privée avec moi, sans
+ * voir les autres ; une liste compte [PostOffice.MAX_BROADCAST] destinataires au plus.
+ */
+@Composable
+fun NewBroadcastScreen(session: Session, listId: String?, onBack: () -> Unit, onDone: (String) -> Unit) {
+    val post = session.post
+    val contacts by remember { post.olmContacts() }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val arts by remember { session.repo.summaries() }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val current by remember(listId) { listId?.let(post::broadcastMembers) ?: flowOf(emptyList()) }
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    var name by rememberSaveable { mutableStateOf("") }
+    val picked = remember { mutableStateListOf<String>() }
+    val ui = rememberCoroutineScope()
+    var error by remember { mutableStateOf<String?>(null) }
+    val creating = listId == null
+    val shown = contacts.filter { it.id !in current }
+    val room = PostOffice.MAX_BROADCAST - current.size
+
+    Column(Modifier.fillMaxSize().background(Palette.Ink)) {
+        ScreenHeader(if (creating) "Nouvelle diffusion" else "Ajouter des destinataires", onBack)
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            if (creating) {
+                GroupLabel("Nom de la liste")
+                Box(
+                    Modifier.fillMaxWidth().heightIn(min = 52.dp).background(Palette.Surface, RoundedCornerShape(16.dp))
+                        .padding(horizontal = 16.dp, vertical = 15.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    if (name.isEmpty()) Text("Diffusion", style = MaterialTheme.typography.bodyLarge, color = Palette.Faint)
+                    BasicTextField(
+                        value = name,
+                        onValueChange = { v -> if (v.length <= 40) name = v.replace("\n", " ") },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = Palette.Text),
+                        cursorBrush = SolidColor(Palette.Mint),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                Text(
+                    "Chacun reçoit le message dans votre conversation privée, sans voir les autres destinataires.",
+                    style = MaterialTheme.typography.bodySmall, color = Palette.Muted
+                )
+            }
+            GroupLabel("Destinataires")
+            if (shown.isEmpty()) Text("Aucun contact à ajouter.", style = MaterialTheme.typography.bodySmall, color = Palette.Muted)
+            shown.forEach { t ->
+                val on = t.id in picked
+                ContactPick(t.title, arts.firstOrNull { it.id == t.id }?.art(), on, enabled = on || picked.size < room) { if (on) picked.remove(t.id) else picked.add(t.id) }
+            }
+            if (room <= 0) Text("La liste est complète (${PostOffice.MAX_BROADCAST} destinataires).", style = MaterialTheme.typography.bodySmall, color = Palette.Amber)
+            error?.let { Notice(it) }
+        }
+        PrimaryButton(
+            text = if (creating) "Créer la liste" else "Ajouter",
+            enabled = picked.isNotEmpty(),
+            onClick = {
+                val chosen = picked.toList()
+                error = null
+                ui.launch {
+                    var done: String? = null
+                    error = actionError {
+                        done = if (creating) post.createBroadcast(name, chosen) else listId!!.also { post.addToBroadcast(it, chosen) }
+                    }
+                    done?.let(onDone)
+                }
+            },
+            modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(20.dp)
+        )
+    }
+}
+
 @Composable
 private fun ContactPick(title: String, art: AvatarArt?, on: Boolean, enabled: Boolean, onToggle: () -> Unit) {
     Row(

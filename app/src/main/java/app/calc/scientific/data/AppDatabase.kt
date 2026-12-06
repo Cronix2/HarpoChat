@@ -16,7 +16,7 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         InviteEntity::class, OutRequestEntity::class, InRequestEntity::class, PeerEntity::class, OutboxEntity::class,
         OlmAccountEntity::class, SeenBlobEntity::class,
         GroupEntity::class, GroupMemberEntity::class, GroupInviteEntity::class, GroupSessionEntity::class,
-        AttachmentEntity::class, AttachmentPartEntity::class
+        AttachmentEntity::class, AttachmentPartEntity::class, BroadcastMemberEntity::class
     ],
     version = 11,
     exportSchema = false
@@ -30,6 +30,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun olmDao(): OlmDao
     abstract fun groupDao(): GroupDao
     abstract fun attachmentDao(): AttachmentDao
+    abstract fun broadcastDao(): BroadcastDao
 
     companion object {
         /** Nom de fichier neutre. */
@@ -118,11 +119,12 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
-        /** Réponses citées et spoilers des médias (v1.1). */
+        /** Réponses citées, spoilers des médias et listes de diffusion (v1.1). */
         val MIGRATION_10_11 = object : Migration(10, 11) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE `messages` ADD COLUMN `replyTo` TEXT")
                 db.execSQL("ALTER TABLE `messages` ADD COLUMN `spoiler` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `broadcast_members` (`listId` TEXT NOT NULL, `threadId` TEXT NOT NULL, PRIMARY KEY(`listId`, `threadId`))")
             }
         }
 

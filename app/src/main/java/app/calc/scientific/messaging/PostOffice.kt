@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 package app.calc.scientific.messaging
 
+import app.calc.scientific.data.BroadcastMemberEntity
+import app.calc.scientific.data.THREAD_BROADCAST
 import app.calc.scientific.security.Incidents
 import android.util.Log
 import app.calc.scientific.data.AppDatabase
@@ -369,7 +371,10 @@ class PostOffice(
     suspend fun send(threadId: String, text: String, replyTo: String? = null) {
         val body = text.trim()
         if (body.isEmpty()) return
-        if (threads.thread(threadId)?.kind == THREAD_GROUP) return sendToGroup(threadId, body, replyTo)
+        when (threads.thread(threadId)?.kind) {
+            THREAD_GROUP -> return sendToGroup(threadId, body, replyTo)
+            THREAD_BROADCAST -> return sendToBroadcast(threadId, body, replyTo)
+        }
         val peer = pairing.peer(threadId) ?: return repo.sendLocal(threadId, body, replyTo)
         if (peer.peerIdentity == null) return // ancien contact : conversation archivée
         val ttl = threads.ephemeralSeconds(threadId) ?: 0L
@@ -413,6 +418,65 @@ class PostOffice(
                 }
             }
         }
+    }
+
+    /**
+     * Diffusion (décision du porteur du projet, 2026-12-06) : le message est rangé dans la liste, puis
+     * chiffré séparément pour chaque destinataire, avec le même identifiant. Chacun le reçoit dans sa
+     * conversation privée avec moi, sans savoir qui d'autre l'a reçu ; son accusé de réception fait
+     * passer le message de la liste à « remis ».
+     */
+    private suspend fun sendToBroadcast(listId: String, body: String, replyTo: String?) {
+        val ttl = threads.ephemeralSeconds(listId) ?: 0L
+        for ((i, part) in splitReply(body, AppMessage.MAX_TEXT_BYTES, replyTo).withIndex()) {
+            val id = AppMessage.newId()
+            val now = System.currentTimeMillis()
+            val cited = replyTo?.takeIf { i == 0 }
+            ratchets.use {
+                db.withTransaction {
+                    messages.insert(
+                        MessageEntity(id.hex(), listId, SENDER_ME, part, now, MessageStatus.SENDING.code, if (ttl > 0) now + ttl * 1000 else null, replyTo = cited)
+                    )
+                    val m = AppMessage.Text(id, now, ttl, part, cited?.unhex())
+                    broadcastPeers(listId).forEach { peer -> queue(peer.boxOut, seal(peer, m), id.hex()) }
+                }
+            }
+        }
+    }
+
+    /** Destinataires actuels d'une liste (contacts Olm). */
+    private suspend fun broadcastPeers(listId: String): List<PeerEntity> =
+        db.broadcastDao().members(listId).mapNotNull { pairing.peer(it) }.filter { it.peerIdentity != null }
+
+    /** Nouvelle liste de diffusion [title] vers les contacts [members]. Rend son identifiant. */
+    suspend fun createBroadcast(title: String, members: List<String>): String {
+        require(members.isNotEmpty() && members.size <= MAX_BROADCAST) { "liste de diffusion vide ou trop longue" }
+        val id = Crypto.random(16).hex()
+        db.withTransaction {
+            threads.insertIfAbsent(
+                ThreadEntity(id = id, title = title.trim().ifEmpty { "Diffusion" }, kind = THREAD_BROADCAST, ephemeralSeconds = repo.defaultEphemeralSeconds())
+            )
+            db.broadcastDao().add(members.distinct().map { BroadcastMemberEntity(id, it) })
+        }
+        return id
+    }
+
+    fun broadcastMembers(listId: String): Flow<List<String>> = db.broadcastDao().membersFlow(listId)
+
+    suspend fun addToBroadcast(listId: String, members: List<String>) = db.withTransaction {
+        val room = MAX_BROADCAST - db.broadcastDao().members(listId).size
+        db.broadcastDao().add(members.take(maxOf(0, room)).map { BroadcastMemberEntity(listId, it) })
+    }
+
+    suspend fun removeFromBroadcast(listId: String, member: String) = db.broadcastDao().remove(listId, member)
+
+    /** Supprime la liste et ses messages de ce téléphone ; les conversations privées restent. */
+    suspend fun deleteBroadcast(listId: String) = db.withTransaction {
+        if (threads.thread(listId)?.kind != THREAD_BROADCAST) return@withTransaction
+        db.broadcastDao().deleteList(listId)
+        messages.deleteThread(listId)
+        db.attachmentDao().purgeOrphans()
+        threads.delete(listId)
     }
 
     /**
@@ -484,7 +548,11 @@ class PostOffice(
     private suspend fun sendAppMessage(threadId: String, messageId: String?, m: AppMessage) {
         ratchets.use {
             db.withTransaction {
-                if (threads.thread(threadId)?.kind == THREAD_GROUP) {
+                val kind = threads.thread(threadId)?.kind
+                if (kind == THREAD_BROADCAST) {
+                    // Média déposé une seule fois : seule sa clé part à chacun (conseil de l'équipe serveur).
+                    broadcastPeers(threadId).forEach { peer -> queue(peer.boxOut, seal(peer, m), messageId) }
+                } else if (kind == THREAD_GROUP) {
                     val g = groupDao.group(threadId) ?: return@withTransaction
                     val blobs = groupMail.compose(threadId, m)
                     if (blobs.isEmpty()) return@withTransaction
@@ -731,6 +799,8 @@ class PostOffice(
     }
 
     companion object {
+        /** Destinataires d'une liste au plus : chaque message part une fois par destinataire. */
+        const val MAX_BROADCAST = 20
         private const val TAG = "calc.post"
         /** Durée de conservation d'un blob par les nœuds (spec §7.3). */
         private const val MAX_DAYS = 7

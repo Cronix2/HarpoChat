@@ -116,6 +116,9 @@ class ChatRepository(
         return if (ttl > 0) from + ttl * 1000 else null
     }
 
+    /** Message [id], quel que soit son fil (citation d'un message diffusé depuis une liste). */
+    suspend fun messageUi(id: String): ChatMsg? = messages.get(id)?.toUi()
+
     private fun MessageEntity.toUi() = ChatMsg(
         id = id,
         text = body,

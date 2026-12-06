@@ -193,7 +193,9 @@ fun ChatScreen(
     loadPhoto: suspend (String) -> ByteArray? = { null },
     /** Suppression d'un de mes messages chez tout le monde, ou d'un message chez moi seulement. */
     onDeleteForEveryone: ((String) -> Unit)? = null,
-    onDeleteForMe: ((String) -> Unit)? = null
+    onDeleteForMe: ((String) -> Unit)? = null,
+    /** Messages cités qui vivent dans un autre fil (diffusion), par identifiant. */
+    quoted: Map<String, ChatMsg> = emptyMap()
 ) {
     var acting by remember { mutableStateOf<ChatMsg?>(null) }
     var info by remember { mutableStateOf<ChatMsg?>(null) }
@@ -207,7 +209,7 @@ fun ChatScreen(
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val ctx = LocalContext.current
-    val byId = remember(messages) { messages.associateBy { it.id } }
+    val byId = remember(messages, quoted) { quoted + messages.associateBy { it.id } }
     val rows = remember(messages) { chatRows(messages, System.currentTimeMillis()) }
     val head = if (showTrust) 1 else 0
     // Premier affichage des messages : en place d'un coup (ni fondu en cascade, ni défilement depuis le haut).
