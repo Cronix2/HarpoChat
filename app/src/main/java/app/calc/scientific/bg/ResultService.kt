@@ -83,7 +83,9 @@ class ResultService : Service() {
             scope,
             downRateHz = CoverSchedule.DOWN_RATE_BACKGROUND_HZ,
             upRateHz = CoverSchedule.UP_RATE_BACKGROUND_HZ,
-            loopCover = CoverSchedule.LOOPS_IN_BACKGROUND
+            loopCover = CoverSchedule.LOOPS_IN_BACKGROUND,
+            warmupMs = CoverSchedule.BACKGROUND_WARMUP_MS,
+            refreshDirectory = false
         ).also { m ->
             m.inbound = { box, blob ->
                 drop.append(box, blob)

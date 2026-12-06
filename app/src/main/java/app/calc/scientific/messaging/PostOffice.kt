@@ -38,6 +38,8 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.Mutex
 import org.corekit.FfiException
 import java.util.concurrent.ConcurrentHashMap
 
@@ -134,7 +136,12 @@ class PostOffice(
                 mesh.setWatches(watches)
                 // Liste lisible app verrouillée, pour la réception en arrière-plan (secrets de relève seulement).
                 runCatching { dropBox.saveWatches(watches) }
-                if (!drained) { drained = true; drainDropBox() }
+                if (!drained) {
+                    drained = true
+                    drainDropBox()
+                    // Rangé par le service d'arrière-plan après ce premier passage : traité aussitôt.
+                    scope.launch { DropBox.appended.collect { drainDropBox() } }
+                }
                 toAnnounce.forEach { announce(it) }
             }
         }
@@ -551,7 +558,8 @@ class PostOffice(
      * d'une nouvelle session ouverte par le contact : elle remplace alors l'ancienne.
      */
     private suspend fun Ratchets.decrypt(peer: PeerEntity, type: Int, body: ByteArray): ByteArray? {
-        val s = session(peer.threadId) ?: return null
+        // Session absente (base en cours de fermeture…) : pas d'acquittement, le blob reviendra.
+        val s = session(peer.threadId) ?: throw IllegalStateException("session Olm absente")
         try {
             return s.decrypt(type.toUByte(), body).also { saveSession(peer.threadId) }
         } catch (t: FfiException) {
@@ -603,7 +611,9 @@ class PostOffice(
     }
 
     /** Courrier reçu pendant le verrouillage, rangé tel quel (chiffré) : on le traite maintenant. */
-    private suspend fun drainDropBox() {
+    private val drainLock = Mutex()
+
+    private suspend fun drainDropBox() = drainLock.withLock {
         for (e in dropBox.pending()) {
             try {
                 onBlob(e.box, e.blob)

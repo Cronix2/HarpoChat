@@ -44,4 +44,18 @@ object CoverSchedule {
     const val LARGE_SLOW_HZ = 5.0
 
     fun largeRate(slowPending: Int): Double = if (slowPending > 0) LARGE_SLOW_HZ else LARGE_RATE_HZ
+
+    /**
+     * Après le verrouillage, le service d'arrière-plan garde le débit de premier plan pendant cette
+     * fenêtre : le rattrapage et les abonnements reviennent vite, puis il passe au débit réduit.
+     * Un observateur voit la baisse de toute façon ; la décaler ne lui apprend rien (avis de l'équipe serveur).
+     */
+    const val BACKGROUND_WARMUP_MS = 45_000L
+
+    /** Débit descendant demandé : relève en cours, sinon fenêtre de démarrage, sinon débit de base. */
+    fun downRate(baseHz: Double, boostHz: Double, boosted: Boolean, nowMs: Long, warmUntilMs: Long): Double = when {
+        boosted -> maxOf(baseHz, boostHz)
+        nowMs < warmUntilMs -> maxOf(baseHz, DOWN_RATE_FOREGROUND_HZ)
+        else -> baseHz
+    }
 }

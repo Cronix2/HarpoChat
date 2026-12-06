@@ -2,6 +2,12 @@
 package app.calc.scientific.settings
 
 import android.Manifest
+import android.provider.Settings
+import android.os.PowerManager
+import android.net.Uri
+import android.content.Intent
+import android.content.Context
+import android.annotation.SuppressLint
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -82,6 +88,13 @@ fun SettingsScreen(session: Session, appLock: AppLock, onBack: () -> Unit, onCha
     var inactivityDays by remember { mutableStateOf(Inactivity.days(ctx)) }
     var inactivityMenu by remember { mutableStateOf(false) }
     var background by remember { mutableStateOf(BackgroundPrefs.isEnabled(ctx)) }
+    // Économie de batterie (mode Doze) : l'exclusion rend la réception app verrouillée plus fiable.
+    val power = remember { ctx.getSystemService(PowerManager::class.java) }
+    var unrestricted by remember { mutableStateOf(power.isIgnoringBatteryOptimizations(ctx.packageName)) }
+    val askBattery = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        appLock.expectExternalActivity(false)
+        unrestricted = power.isIgnoringBatteryOptimizations(ctx.packageName)
+    }
     // La demande de permission s'affiche par-dessus l'app : pas de verrouillage pendant ce temps.
     val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         appLock.expectExternalActivity(false)
@@ -157,6 +170,14 @@ fun SettingsScreen(session: Session, appLock: AppLock, onBack: () -> Unit, onCha
             )
             Group("Réception") {
                 SettingRow("Réception en arrière-plan", if (background) "Activée" else "Désactivée", onClick = ::toggleBackground)
+                if (background) {
+                    SettingRow("Réception plus fiable", if (unrestricted) "Activée" else "À autoriser", onClick = {
+                        if (!unrestricted) {
+                            appLock.expectExternalActivity(true)
+                            askBattery.launch(batteryIntent(ctx))
+                        }
+                    })
+                }
             }
             Text(
                 if (background)
@@ -258,3 +279,12 @@ private fun WipeSheet(onDismiss: () -> Unit, onConfirm: () -> Unit) {
         }
     }
 }
+
+/**
+ * Demande d'exclusion de l'économie de batterie. L'app n'est pas distribuée par une boutique : la
+ * demande directe est permise, et elle n'est faite qu'à la demande de l'utilisateur.
+ */
+@SuppressLint("BatteryLife")
+private fun batteryIntent(ctx: Context) =
+    Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}"))
+

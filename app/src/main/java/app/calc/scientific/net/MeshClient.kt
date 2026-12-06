@@ -62,7 +62,11 @@ class MeshClient(
     /** Débit du trafic montant (vrais paquets et leurres). */
     private val upRateHz: Double = CoverSchedule.UP_RATE_FOREGROUND_HZ,
     /** Une moitié des leurres sont des loops ; sinon, tous des drops. */
-    private val loopCover: Boolean = true
+    private val loopCover: Boolean = true,
+    /** Durée pendant laquelle le débit de premier plan est gardé au démarrage du lien (arrière-plan). */
+    private val warmupMs: Long = 0,
+    /** Rafraîchir l'annuaire périodiquement (pas app verrouillée : rien ne doit revenir sauf les PUSH). */
+    private val refreshDirectory: Boolean = true
 ) : LargeTransport {
     /** Silence au-delà duquel le lien est jugé mort : 8 intervalles moyens, 20 s au moins. */
     private val silenceLimitMs = maxOf(20_000L, (8_000 / downRateHz).toLong())
@@ -168,11 +172,17 @@ class MeshClient(
     private suspend fun runLink(l: NodeLink, rootIds: List<ByteArray>): Nothing = coroutineScope {
         Log.d(TAG, "lien établi vers ${l.endpoint}, débits $downRateHz / $upRateHz")
         val inbox = randomBytes(32u)
+        // Débit en tout premier (juste après l'inscription), puis annuaire et abonnements, pendant la fenêtre rapide.
+        warmUntil = System.currentTimeMillis() + warmupMs
         l.send(FfiFrameKind.REGISTER_INBOX, inbox)
         l.send(FfiFrameKind.COVER_RATE, coverRateBody(currentDownRate()))
         l.send(FfiFrameKind.DIRECTORY_REQ, ByteArray(0))
         directoryAt = System.currentTimeMillis()
         publish(l)
+        if (warmupMs > 0) launch {
+            delay(warmupMs)
+            l.send(FfiFrameKind.COVER_RATE, coverRateBody(currentDownRate()))
+        }
 
         launch { uplink(l, inbox) }
         launch { largeUplink(l) }
@@ -308,7 +318,10 @@ class MeshClient(
         if ((before == 0) != (after == 0)) link?.send(FfiFrameKind.COVER_RATE, coverRateBody(currentDownRate()))
     }
 
-    private fun currentDownRate(): Double = if (boosts.get() > 0) maxOf(downRateHz, LARGE_DOWN_RATE_HZ) else downRateHz
+    @Volatile private var warmUntil = 0L
+
+    private fun currentDownRate(): Double =
+        CoverSchedule.downRate(downRateHz, LARGE_DOWN_RATE_HZ, boosts.get() > 0, System.currentTimeMillis(), warmUntil)
 
     /** Vivacité du lien, pertes des loops, rafraîchissement de l'annuaire. */
     private suspend fun watchdog(l: NodeLink) {
@@ -318,7 +331,7 @@ class MeshClient(
             if (now - l.lastRxAt > silenceLimitMs) throw LinkException("le nœud ne répond plus")
             loops.expire(now)
             mailboxes.tick(now)
-            if (now - directoryAt > DIRECTORY_REFRESH_MS) { directoryWanted = true; directoryAt = now }
+            if (refreshDirectory && now - directoryAt > DIRECTORY_REFRESH_MS) { directoryWanted = true; directoryAt = now }
             publish(l)
         }
     }

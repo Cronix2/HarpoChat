@@ -34,6 +34,8 @@
         arrière-plan si elle est activée, et maintien de la tâche quotidienne d'effacement après inactivité.
     -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Demande d'exclusion de l'économie de batterie, proposée dans les réglages de réception. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <application
         android:name=".CalcApp"
@@ -57,6 +59,14 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Démarrage du téléphone : reprise de la réception en arrière-plan (si activée). -->
+        <receiver
+            android:name=".bg.BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
         <!-- Contrôle quotidien de l'effacement après inactivité (option, désactivée par défaut). -->
         <service
             android:name=".security.InactivityJob"
