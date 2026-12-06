@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 package app.calc.scientific.messaging
 
+import app.calc.scientific.ui.Avatars
+import app.calc.scientific.ui.AvatarArt
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -100,6 +102,13 @@ fun GroupInfoScreen(session: Session, groupId: String, onBack: () -> Unit, onInv
     val active = members.filter { !it.left }
     val titles = remember(summaries) { summaries.associate { it.id to it.title } }
     val names = remember(g, members, titles) { memberNames(g, active, titles) }
+    val arts = remember(g, members, summaries) {
+        val generated = GroupNames.assign(g.id.unhex(), active.map { GroupMemberKey(it.rank, it.signingKey) })
+        val identities = summaries.associate { it.id to it.peerIdentity }
+        active.associate { m ->
+            m.rank to (m.contactThreadId?.let { identities[it] }?.let(Avatars::forContact) ?: Avatars.forMember(generated.getValue(m.rank), m.signingKey))
+        }
+    }
     val admin = g.isAdmin && g.state == GROUP_ACTIVE
     // Transfert du rôle : refus reçu (côté administrateur), et si je pourrais reprendre le rôle (côté membre).
     var refusal by remember { mutableStateOf<Int?>(null) }
@@ -123,7 +132,7 @@ fun GroupInfoScreen(session: Session, groupId: String, onBack: () -> Unit, onInv
             active.forEach { m ->
                 val name = names[m.rank].orEmpty()
                 val me = name == "Vous" && m.signingKey.contentEquals(Crypto.ed25519Public(g.signingSeed))
-                MemberRow(name, admin = m.rank == g.adminRank, contact = m.contactThreadId != null && m.localName == null, onClick = if (me) null else ({ selected = m }))
+                MemberRow(name, arts[m.rank], admin = m.rank == g.adminRank, contact = m.contactThreadId != null && m.localName == null, onClick = if (me) null else ({ selected = m }))
             }
             if (pending.isNotEmpty()) {
                 GroupLabel("Invitations envoyées")
@@ -188,7 +197,7 @@ fun GroupInfoScreen(session: Session, groupId: String, onBack: () -> Unit, onInv
 }
 
 @Composable
-private fun MemberRow(name: String, admin: Boolean, contact: Boolean, onClick: (() -> Unit)?) {
+private fun MemberRow(name: String, art: AvatarArt?, admin: Boolean, contact: Boolean, onClick: (() -> Unit)?) {
     Row(
         Modifier.fillMaxWidth()
             .then(if (onClick != null) Modifier.bouncyClickable(role = Role.Button, onClick = onClick) else Modifier)
@@ -196,7 +205,7 @@ private fun MemberRow(name: String, admin: Boolean, contact: Boolean, onClick: (
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Avatar(name, size = 42.dp, highlighted = contact)
+        Avatar(name, size = 42.dp, highlighted = contact, art = art)
         Text(name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
         if (admin) Chip("Administrateur", fg = Palette.Muted, bg = Palette.Surface)
         if (contact) Chip("Contact")

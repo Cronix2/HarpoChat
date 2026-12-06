@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 package app.calc.scientific.messaging
 
+import app.calc.scientific.ui.art
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.heightIn
@@ -238,6 +239,7 @@ fun ChatRoute(
         ephemeralEditable = !isGroup || (group?.isAdmin == true && group?.state == GROUP_ACTIVE),
         mentionNames = mentionable.map { it.second },
         mentionName = if (isGroup) ({ r -> names[r] }) else null,
+        avatar = summaries.firstOrNull { it.id == threadId }?.art(),
         authorOf = if (isGroup) ({ m -> m.sender.removePrefix(GroupMail.SENDER_RANK).toIntOrNull()?.let { names[it] } ?: "Membre" }) else null
     )
     if (renaming) {

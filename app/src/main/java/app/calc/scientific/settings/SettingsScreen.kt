@@ -226,6 +226,12 @@ fun SettingsScreen(session: Session, appLock: AppLock, onBack: () -> Unit, onCha
                 style = MaterialTheme.typography.bodySmall, color = Palette.Faint, modifier = Modifier.padding(horizontal = 4.dp)
             )
 
+            GroupLabel("À propos")
+            Text(
+                "Images des contacts : dessins de game-icons.net, par Lorc, Delapouite, Caro Asercion, Skoll, DarkZaitzev et Cathelineau, sous licence Creative Commons BY 3.0. Lecture des QR codes : ZXing (Apache 2.0). Chiffrement : vodozemac (Apache 2.0) et SQLCipher (BSD).",
+                style = MaterialTheme.typography.bodySmall, color = Palette.Faint, modifier = Modifier.padding(horizontal = 4.dp)
+            )
+
             if (BuildConfig.DEBUG) {
                 Group("Démonstration (build debug)") {
                     SettingRow("Créer des conversations de démo", "", onClick = { scope.launch(Dispatchers.IO) { DemoData.seed(repo) } })

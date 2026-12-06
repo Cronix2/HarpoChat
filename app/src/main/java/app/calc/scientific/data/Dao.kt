@@ -16,6 +16,7 @@ interface ThreadDao {
         SELECT t.id, t.title, t.createdAt, t.verified, t.ephemeralSeconds, t.kind,
             (SELECT COUNT(*) FROM group_members g WHERE g.groupId = t.id AND g.`left` = 0) AS memberCount,
             EXISTS(SELECT 1 FROM peers p WHERE p.threadId = t.id AND p.peerIdentity IS NULL) AS legacy,
+            (SELECT p.peerIdentity FROM peers p WHERE p.threadId = t.id) AS peerIdentity,
             (SELECT m.body   FROM messages m WHERE m.threadId = t.id ORDER BY m.time DESC LIMIT 1) AS lastBody,
             (SELECT m.time   FROM messages m WHERE m.threadId = t.id ORDER BY m.time DESC LIMIT 1) AS lastTime,
             (SELECT m.sender FROM messages m WHERE m.threadId = t.id ORDER BY m.time DESC LIMIT 1) AS lastSender,

@@ -74,7 +74,7 @@ The name **HarpoChat** pays homage to **Harpocrates**, the Greco‑Roman god of 
 - **Hardware-bound encryption** – the database key (SQLCipher) is unwrapped only with `HMAC_Keystore(PBKDF2(code))`. No hash of the secret code is ever stored; every guess must go through the phone's secure hardware.
 - **Silent duress wipe** – crypto-shredding (Keystore key destroyed), database, preferences and caches deleted. Discreet confirmation: double vibration, display reset to `0`, no text.
 - **Automatic lock and screen protection** – the private space closes as soon as the app leaves the screen; screenshots, recording and Recents thumbnails are blocked; the keyboard does not learn.
-- **Consent-only contacts** – QR in person or an invite sent through another messenger, with a 6-digit check code. QR codes are read on the phone (ZXing, in-app camera): no Google service is involved. A new contact gets a generated name (« Loutre placide ») that you rename as you like: nobody chooses the name they appear under on your phone.
+- **Consent-only contacts** – QR in person or an invite sent through another messenger, with a 6-digit check code. QR codes are read on the phone (ZXing, in-app camera): no Google service is involved. A new contact gets a generated name (« Loutre placide ») that you rename as you like: nobody chooses the name they appear under on your phone. Its picture is the drawing of that animal on a background colour drawn from its key: it does not change when you rename the contact, and nobody can set their own.
 - **Optional read receipts** – off by default and reciprocal: you only see « read » on your messages if you send your own.
 - **Wipe after inactivity** – optional (7, 30 or 90 days without opening the private space): everything is wiped silently, like the wipe code.
 - **In-person verification** – a contact added remotely stays « to verify » until you meet: both phones show the same 60-digit safety code, derived from the two identity keys. Scan the other phone's QR, or compare the digits by eye, to mark the contact verified.
@@ -225,6 +225,11 @@ Please follow the existing code style and include tests where relevant.  For maj
 ## License
 
 This project is licensed under the **MIT License**.  See the [LICENSE](./LICENSE) file for details.
+
+Third-party material:
+
+- **Contact pictures**: animal drawings from [game-icons.net](https://game-icons.net) by Lorc, Delapouite, Caro Asercion, Skoll, DarkZaitzev and Cathelineau, under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). The paths are used unchanged (`app/src/main/assets/animals.txt`).
+- **QR codes**: ZXing (Apache 2.0). **Encryption**: vodozemac (Apache 2.0) through `corekit`, SQLCipher (BSD).
 
 ---
 

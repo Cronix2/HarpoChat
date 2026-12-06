@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 package app.calc.scientific.messaging
 
+import app.calc.scientific.ui.AvatarArt
+import app.calc.scientific.ui.art
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -55,6 +57,7 @@ import kotlinx.coroutines.launch
 fun NewGroupScreen(session: Session, groupId: String?, onBack: () -> Unit, onDone: (String) -> Unit) {
     val post = session.post
     val contacts by remember { post.olmContacts() }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val arts by remember { session.repo.summaries() }.collectAsStateWithLifecycle(initialValue = emptyList())
     val members by remember(groupId) { groupId?.let(post::groupMembers) ?: flowOf(emptyList()) }
         .collectAsStateWithLifecycle(initialValue = emptyList())
     val pending by remember(groupId) { groupId?.let(post::outgoingGroupInvites) ?: flowOf(emptyList()) }
@@ -107,7 +110,7 @@ fun NewGroupScreen(session: Session, groupId: String?, onBack: () -> Unit, onDon
             }
             shown.forEach { t ->
                 val on = t.id in picked
-                ContactPick(t.title, on, enabled = on || picked.size < room) { if (on) picked.remove(t.id) else picked.add(t.id) }
+                ContactPick(t.title, arts.firstOrNull { it.id == t.id }?.art(), on, enabled = on || picked.size < room) { if (on) picked.remove(t.id) else picked.add(t.id) }
             }
             if (room <= 0) Text("Le groupe est complet (30 membres).", style = MaterialTheme.typography.bodySmall, color = Palette.Amber)
             error?.let { Notice(it) }
@@ -132,14 +135,14 @@ fun NewGroupScreen(session: Session, groupId: String?, onBack: () -> Unit, onDon
 }
 
 @Composable
-private fun ContactPick(title: String, on: Boolean, enabled: Boolean, onToggle: () -> Unit) {
+private fun ContactPick(title: String, art: AvatarArt?, on: Boolean, enabled: Boolean, onToggle: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().toggleable(value = on, enabled = enabled, role = Role.Checkbox, onValueChange = { onToggle() })
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Avatar(title, size = 42.dp)
+        Avatar(title, size = 42.dp, art = art)
         Text(title, style = MaterialTheme.typography.bodyLarge, color = if (enabled) Palette.Text else Palette.Faint, modifier = Modifier.weight(1f))
         Box(
             Modifier.size(24.dp)

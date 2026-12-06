@@ -123,6 +123,7 @@ fun ChatScreen(
     /** Si non nul, la saisie est remplacée par ce texte. */
     inputNotice: String? = null,
     ephemeralEditable: Boolean = true,
+    avatar: AvatarArt? = null,
     /** Nom de l'auteur affiché au-dessus d'une bulle reçue (groupe), ou null. */
     authorOf: ((ChatMsg) -> String?)? = null,
     /** Membres mentionnables (groupe) : noms tels que je les vois, proposés après « @ ». */
@@ -171,7 +172,7 @@ fun ChatScreen(
 
     NoKeyboardLearning {
         Column(Modifier.fillMaxSize().background(Palette.Ink).imePadding()) {
-            ChatHeader(title, verified, ephemeral, onEphemeralChange, onBack, subtitle, onTitleClick, ephemeralEditable)
+            ChatHeader(title, verified, ephemeral, onEphemeralChange, onBack, subtitle, onTitleClick, ephemeralEditable, avatar)
             banner?.invoke()
             LazyColumn(
                 state = listState,
@@ -260,7 +261,8 @@ private fun ChatHeader(
     onBack: () -> Unit,
     subtitle: String?,
     onTitleClick: (() -> Unit)?,
-    ephemeralEditable: Boolean
+    ephemeralEditable: Boolean,
+    avatar: AvatarArt?
 ) {
     var menu by remember { mutableStateOf(false) }
     Column {
@@ -270,7 +272,7 @@ private fun ChatHeader(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             IconAction(LineIcons.Back, "Retour", onBack)
-            Avatar(title, size = 40.dp, highlighted = verified)
+            Avatar(title, size = 40.dp, highlighted = verified, art = avatar)
             Column(
                 Modifier.weight(1f).then(
                     if (onTitleClick != null) Modifier.clickable(role = Role.Button, onClickLabel = "Voir la fiche", onClick = onTitleClick) else Modifier
