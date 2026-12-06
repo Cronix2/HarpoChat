@@ -31,10 +31,14 @@ import app.calc.scientific.media.Face
 import app.calc.scientific.media.video.VideoDraft
 
 /**
- * Erreur non rattrapée d'une tâche de session (envoi, relève, action de groupe) : journalisée et
- * ignorée. Sans ce garde-fou, une session fermée au verrouillage en pleine tâche ferait planter l'app.
+ * Erreur non rattrapée d'une tâche de session (envoi, relève, action de groupe) : notée au journal des
+ * incidents et ignorée. Sans ce garde-fou, une session fermée au verrouillage en pleine tâche ferait
+ * planter l'app.
  */
-private val SESSION_ERRORS = CoroutineExceptionHandler { _, t -> Log.w("calc.session", "tâche de session : ${t.message}") }
+private val SESSION_ERRORS = CoroutineExceptionHandler { _, t ->
+    Log.w("calc.session", "tâche de session : ${t.message}")
+    Incidents.record("tâche de session", t)
+}
 
 /** Une session déverrouillée : la base ouverte et ce qui en dépend. Fermée au verrouillage. */
 class Session internal constructor(
@@ -51,6 +55,9 @@ class Session internal constructor(
 ) {
     val repo = ChatRepository(db, scope).also { it.startExpiryJob() }
 
+    /** Journal des incidents, dans la base chiffrée. L'espace factice n'y reçoit rien de l'appareil. */
+    val incidents = IncidentStore(db.kvDao())
+
     /** Lien au mesh : ouvert seulement pendant la session, coupé au verrouillage. */
     val mesh = MeshClient(scope, offline = decoy)
 
@@ -61,6 +68,7 @@ class Session internal constructor(
     val post = PostOffice(db, scope, mesh, repo, dropBox, Crypto.hkdf(dbKey, OLM_SALT, "pickle")).also { it.start() }
 
     init {
+        if (!decoy) Incidents.attach { i -> scope.launch { incidents.add(i) } }
         mesh.start()
         // Première ouverture : conversations crédibles ; ensuite, quelques messages récents si elles ont vieilli.
         if (decoy) scope.launch { Decoy.prepare(post, db, System.currentTimeMillis()) }
@@ -79,6 +87,7 @@ class Session internal constructor(
     val videoFaces: (Bitmap) -> List<Face> = { detector.value.detect(it, VIDEO_THRESHOLD) }
 
     internal fun close() {
+        if (!decoy) Incidents.detach()
         photo.clear()
         video.clear()
         // Une détection en cours garde le détecteur jusqu'à sa fin : fermeture hors du fil de l'interface.
@@ -289,6 +298,7 @@ class AppLock(
         ResultService.stop(context)
         BackgroundPrefs.setEnabled(context, false)
         dropBox.wipe()
+        Incidents.clear()
         vault.wipe()
         Inactivity.clear(context)
         wipeFiles()

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 package app.calc.scientific.messaging
 
+import app.calc.scientific.security.Incidents
 import android.util.Log
 import app.calc.scientific.data.AppDatabase
 import app.calc.scientific.data.GROUP_ACTIVE
@@ -169,6 +170,7 @@ class GroupMail(
             InboundGroupSession(r.sessionKey)
         } catch (t: FfiException) {
             Log.d(TAG, "clé de session refusée : ${t.message}")
+            Incidents.record("groupe : clé de session", t)
             return
         }
         try {

@@ -2,7 +2,6 @@
 package app.calc.scientific.media.video
 
 import app.calc.scientific.media.Ellipse
-import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -55,34 +54,25 @@ class YuvFrameTest {
         assertTrue(r180.luma(31, 15) > 200)
     }
 
-    @Test fun gravure_ne_depend_pas_des_pixels() {
-        val grid = NoiseGrid(64, 64, Random(7))
+    @Test fun gravure_en_noir_uni() {
         val mask = listOf(Ellipse(32f, 32f, 12f, 16f))
-        val a = I420(64, 64).apply { y.fill(10); u.fill(20); v.fill(30); bake(mask, grid) }
-        val b = I420(64, 64).apply { Random(1).nextBytes(y); Random(2).nextBytes(u); Random(3).nextBytes(v); bake(mask, grid) }
+        val f = I420(64, 64).apply { Random(1).nextBytes(y); Random(2).nextBytes(u); Random(3).nextBytes(v); bake(mask) }
+        var inside = 0
         for (yy in 0 until 64) for (xx in 0 until 64) {
-            if (mask[0].contains(xx + 0.5f, yy + 0.5f)) assertEquals(a.luma(xx, yy), b.luma(xx, yy))
+            if (mask[0].contains(xx + 0.5f, yy + 0.5f)) { inside++; assertEquals(I420.BLACK_Y, f.luma(xx, yy)) }
         }
+        assertTrue(inside > 400)
         val center = (32 / 2) * 32 + 32 / 2
-        assertEquals(a.u[center], b.u[center])
-        assertEquals(a.v[center], b.v[center])
+        assertEquals(128, f.u[center].toInt() and 0xff)
+        assertEquals(128, f.v[center].toInt() and 0xff)
     }
 
     @Test fun gravure_hors_masque_intacte() {
         val f = I420(64, 64).apply { y.fill(77); u.fill(88); v.fill(99) }
-        f.bake(listOf(Ellipse(32f, 32f, 8f, 8f)), NoiseGrid(64, 64, Random(3)))
+        f.bake(listOf(Ellipse(32f, 32f, 8f, 8f)))
         assertEquals(77, f.luma(0, 0))
         assertEquals(77, f.luma(63, 63))
         assertEquals(88.toByte(), f.u[0])
-    }
-
-    @Test fun meme_grille_meme_masque_d_une_image_a_l_autre() {
-        // La grille est tirée une fois par vidéo : le masque ne scintille pas.
-        val grid = NoiseGrid(64, 64, Random(5))
-        val m = listOf(Ellipse(20f, 20f, 10f, 10f))
-        val one = I420(64, 64).apply { bake(m, grid) }
-        val two = I420(64, 64).apply { bake(m, grid) }
-        assertArrayEquals(one.y, two.y)
     }
 
     @Test fun ecriture_vers_un_encodeur_avec_marges() {

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 package app.calc.scientific.messaging
 
+import app.calc.scientific.security.Incidents
 import android.util.Log
 import app.calc.scientific.data.AppDatabase
 import app.calc.scientific.data.ChatRepository
@@ -212,6 +213,7 @@ class PostOffice(
             }
         } catch (t: FfiException) {
             Log.d(TAG, "acceptation : ${t.message}")
+            Incidents.record("ajout de contact : acceptation", t)
             return null
         } finally {
             e.private.fill(0)
@@ -563,9 +565,11 @@ class PostOffice(
         } catch (t: FfiException) {
             // Réponse falsifiée ou illisible : rien à réessayer, elle est acquittée et oubliée.
             Log.d(TAG, "réponse rejetée : ${t.message}")
+            Incidents.record("ajout de contact : réponse", t)
             return
         } catch (t: IllegalStateException) {
             Log.d(TAG, "réponse rejetée : ${t.message}")
+            Incidents.record("ajout de contact : réponse", t)
             return
         }
         _accepted.tryEmit(threadId)
@@ -608,7 +612,7 @@ class PostOffice(
         try {
             return s.decrypt(type.toUByte(), body).also { saveSession(peer.threadId) }
         } catch (t: FfiException) {
-            if (type != 0) { Log.d(TAG, "message rejeté : ${t.message}"); return null }
+            if (type != 0) { Log.d(TAG, "message rejeté : ${t.message}"); Incidents.record("message rejeté", t); return null }
         }
         return try {
             val inbound = account().createInboundSession(peer.peerIdentity!!, body)
@@ -617,6 +621,7 @@ class PostOffice(
             inbound.plaintext
         } catch (t: FfiException) {
             Log.d(TAG, "message rejeté : ${t.message}")
+            Incidents.record("message rejeté", t)
             null
         }
     }
@@ -666,6 +671,7 @@ class PostOffice(
                 dropBox.delete(e)
             } catch (t: Throwable) {
                 Log.d(TAG, "dépôt : ${t.message}")
+                Incidents.record("dépôt", t)
             }
         }
     }
@@ -690,6 +696,7 @@ class PostOffice(
             row.messageId?.let { messages.raiseStatus(it, MessageStatus.SENT.code) }
         } catch (t: Throwable) {
             Log.d(TAG, "file d'envoi : ${t.message}")
+            Incidents.record("file d'envoi", t)
         } finally {
             inFlight.remove(row.id)
         }

@@ -18,17 +18,21 @@ object CoverSchedule {
     /** Débit descendant demandé à la gateway (trame CoverRate) app au premier plan. */
     const val DOWN_RATE_FOREGROUND_HZ = 1.0
 
-    /** App verrouillée (réception en arrière-plan) : environ 0,7 Mo/h, 10 s de latence ajoutée. */
-    const val DOWN_RATE_BACKGROUND_HZ = 0.1
+    /**
+     * App verrouillée (réception en arrière-plan) : environ 3,6 Mo/h, 2 s de latence moyenne.
+     * Décision du porteur du projet (2026-12-06), feu vert de l'équipe serveur : avant, 0,1/s
+     * (environ 0,7 Mo/h, 10 s de latence).
+     */
+    const val DOWN_RATE_BACKGROUND_HZ = 0.5
 
     /** Trafic montant app verrouillée : réabonnements et ACK, au milieu des leurres. */
-    const val UP_RATE_BACKGROUND_HZ = 0.1
+    const val UP_RATE_BACKGROUND_HZ = 0.5
 
     /**
-     * App verrouillée, aucun leurre n'est un loop. Un loop revient par le lien descendant, où la
-     * gateway sert une trame toutes les 10 s en moyenne. Des loops à 0,05/s y doublaient l'attente
-     * d'un PUSH : environ 30 s mesurées (file M/M/1, attente moyenne 1/(μ − λ)). Sans eux,
-     * environ 10 s. Le débit montant ne change pas : un observateur voit le même flux.
+     * App verrouillée, aucun leurre n'est un loop. Un loop revient par le lien descendant, partagé
+     * avec les PUSH : à 0,5/s avec moitié de loops, leurs retours prendraient la moitié du lien et
+     * un PUSH attendrait environ 4 s au lieu de 2 s (avis de l'équipe serveur ; file M/M/1, attente
+     * moyenne 1/(μ − λ)). Le débit montant ne change pas : un observateur voit le même flux.
      */
     const val LOOPS_IN_BACKGROUND = false
 

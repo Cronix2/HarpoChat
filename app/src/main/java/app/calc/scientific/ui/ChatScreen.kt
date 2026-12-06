@@ -357,7 +357,7 @@ private fun TrustLine(verified: Boolean, onVerify: (() -> Unit)?) {
             ) {
                 Icon(LineIcons.Warning, null, tint = Palette.Amber, modifier = Modifier.size(16.dp))
                 Text(
-                    "Contact non vérifié : comparez vos codes de sécurité en personne.",
+                    "Contact ajouté à distance : vérifiez-le en personne.",
                     style = MaterialTheme.typography.labelSmall, color = Palette.Amber,
                     modifier = Modifier.weight(1f, fill = false)
                 )

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 package app.calc.scientific.net
 
+import app.calc.scientific.security.Incidents
 import android.util.Log
 import org.corekit.FfiFrameKind
 import org.corekit.FfiHop
@@ -140,6 +141,7 @@ class MeshClient(
         val roots = try {
             rootsProvider()
         } catch (t: Throwable) {
+            Incidents.record("racines de confiance", t)
             _status.value = NetworkStatus(Phase.OFFLINE, error = "racines de confiance illisibles")
             return
         }
@@ -156,6 +158,7 @@ class MeshClient(
             } catch (t: Throwable) {
                 lastError = t.message ?: t.javaClass.simpleName
                 Log.d(TAG, "lien perdu : $lastError")
+                Incidents.record("lien réseau", t)
             } finally {
                 link?.close()
                 link = null

@@ -98,7 +98,7 @@ class VideoTranscoderTest {
     }
 
     private fun transcoder(detect: ((Bitmap) -> List<Face>)? = null) =
-        VideoTranscoder(detect ?: { b -> detector.detect(b, 0.4f) }, Random(1))
+        VideoTranscoder(detect ?: { b -> detector.detect(b, 0.4f) })
 
     private fun facesIn(mp4: ByteArray, everyUs: Long = 300_000): List<Int> {
         val counts = ArrayList<Int>()
@@ -187,7 +187,7 @@ class VideoTranscoderTest {
         val noise = I420(848, 480)
         val src = synth(4.0, 848, 480, audio = false, bps = 20_000_000) { rnd.nextBytes(noise.y); rnd.nextBytes(noise.u); rnd.nextBytes(noise.v); noise }
         val calls = ArrayList<Int>()
-        val t = VideoTranscoder({ emptyList() }, Random(1), onAttempt = { calls += it })
+        val t = VideoTranscoder({ emptyList() }, onAttempt = { calls += it })
         try {
             run(src, t, bps = 40_000_000)
             fail("une sortie de plus de 4 Mio aurait dû être refusée")

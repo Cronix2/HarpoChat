@@ -7,10 +7,7 @@ import app.calc.scientific.media.Face
 import app.calc.scientific.media.voice.AacCodec
 import app.calc.scientific.media.voice.VoiceMorph
 import kotlinx.coroutines.ensureActive
-import java.security.SecureRandom
 import kotlin.coroutines.coroutineContext
-import kotlin.random.Random
-import kotlin.random.asKotlinRandom
 
 /** Vidéo anonymisée, prête à partir. [trimmed] : la source dépassait 30 secondes. */
 class VideoResult(val mp4: ByteArray, val durationMs: Int, val width: Int, val height: Int, val trimmed: Boolean)
@@ -31,7 +28,6 @@ class TooLargeException : Exception("vidéo trop lourde")
  */
 class VideoTranscoder(
     private val detect: (Bitmap) -> List<Face>,
-    private val rnd: Random = SecureRandom().asKotlinRandom(),
     private val onAttempt: (Int) -> Unit = {}
 ) {
     suspend fun run(input: VideoInput, onProgress: (Float) -> Unit, videoBps: Int = VideoFormat.VIDEO_BPS): VideoResult {
@@ -69,11 +65,10 @@ class VideoTranscoder(
             ctx.ensureActive()
             onProgress(0.5f)
             // 3. Gravure et codage, deux essais au plus.
-            val grid = NoiseGrid(ow, oh, rnd)
             var bps = videoBps
             repeat(2) {
                 onAttempt(bps)
-                val (mp4, lastUs) = encode(input, probe.rotation, ow, oh, bps, timeline, grid, frame, adts, spanUs, onProgress)
+                val (mp4, lastUs) = encode(input, probe.rotation, ow, oh, bps, timeline, frame, adts, spanUs, onProgress)
                 if (mp4.size <= VideoFormat.MAX_BYTES) {
                     return VideoResult(mp4, (lastUs / 1000).toInt().coerceIn(1, VideoFormat.MAX_US.toInt() / 1000), ow, oh, trimmed)
                 }
@@ -91,7 +86,7 @@ class VideoTranscoder(
 
     /** Une passe de codage. Rend le MP4 et la durée couverte (fin de la dernière image). */
     private suspend fun encode(
-        input: VideoInput, rotation: Int, ow: Int, oh: Int, bps: Int, timeline: MaskTimeline, grid: NoiseGrid,
+        input: VideoInput, rotation: Int, ow: Int, oh: Int, bps: Int, timeline: MaskTimeline,
         frame: I420, adts: ByteArray?, spanUs: Float, onProgress: (Float) -> Unit
     ): Pair<ByteArray, Long> {
         val ctx = coroutineContext
@@ -104,7 +99,7 @@ class VideoTranscoder(
                 // 30 images par seconde au plus.
                 if (last >= 0 && pts - last < MIN_STEP_US * 9 / 10) return@frames
                 frame.sample(sw, sh, planeOf(image.planes[0]), planeOf(image.planes[1]), planeOf(image.planes[2]), rotation)
-                frame.bake(timeline.at(pts, ow, oh), grid)
+                frame.bake(timeline.at(pts, ow, oh))
                 enc.encode(frame, pts)
                 if (last >= 0) step = pts - last
                 last = pts
