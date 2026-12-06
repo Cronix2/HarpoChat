@@ -142,13 +142,13 @@ To build and run **HarpoChat** you will need:
 
 Every merge into `main` publishes new signed APKs in the [GitHub Releases](https://github.com/Cronix2/HarpoChat/releases), each with its SHA-256 checksum:
 
-- `calculator-v1.0.N.apk`: every phone;
-- `calculator-v1.0.N-arm64.apk`: recent 64-bit phones only, about half the size.
+- `calculator-v1.1.N.apk`: every phone;
+- `calculator-v1.1.N-arm64.apk`: recent 64-bit phones only, about half the size.
 
 Check the one you download before installing:
 
 ```sh
-sha256sum -c calculator-v1.0.N.apk.sha256
+sha256sum -c calculator-v1.1.N.apk.sha256
 ```
 
 The app is distributed outside the Play Store: allow installation from your browser or file manager when Android asks. How releases are signed: [`docs/SIGNING.md`](docs/SIGNING.md).
