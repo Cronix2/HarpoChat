@@ -29,8 +29,8 @@ class TooLargeException : Exception("vidéo trop lourde")
 class VideoTranscoder(
     private val detect: (Bitmap) -> List<Face>,
     private val onAttempt: (Int) -> Unit = {}
-) {
-    suspend fun run(input: VideoInput, onProgress: (Float) -> Unit, videoBps: Int = VideoFormat.VIDEO_BPS): VideoResult {
+) : Transcoder {
+    override suspend fun run(input: VideoInput, onProgress: (Float) -> Unit, videoBps: Int?): VideoResult {
         val ctx = coroutineContext
         val probe = VideoDecoder.probe(input)
         val maxUs = VideoFormat.MAX_US
@@ -65,7 +65,7 @@ class VideoTranscoder(
             ctx.ensureActive()
             onProgress(0.5f)
             // 3. Gravure et codage, deux essais au plus.
-            var bps = videoBps
+            var bps = videoBps ?: VideoFormat.bitrateFor(spanUs.toLong(), adts?.size ?: 0)
             repeat(2) {
                 onAttempt(bps)
                 val (mp4, lastUs) = encode(input, probe.rotation, ow, oh, bps, timeline, frame, adts, spanUs, onProgress)

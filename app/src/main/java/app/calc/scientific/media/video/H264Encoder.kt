@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 package app.calc.scientific.media.video
 
+import android.view.Surface
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaCodecList
@@ -9,17 +10,27 @@ import java.nio.ByteBuffer
 
 /**
  * Encodeur H.264 profil de base (pas d'images B : les temps restent croissants pour [Mp4Writer]),
- * nourri d'images [I420] en mémoire. Les images codées partent directement dans [out].
+ * nourri d'images [I420] en mémoire, ou, avec [surfaceInput], d'images dessinées par la carte
+ * graphique sur [inputSurface]. Les images codées partent directement dans [out].
  */
-class H264Encoder(private val width: Int, private val height: Int, bps: Int, private val out: Mp4Writer, fps: Int = VideoFormat.FPS_MAX) : AutoCloseable {
+class H264Encoder(
+    private val width: Int, private val height: Int, bps: Int, private val out: Mp4Writer, fps: Int = VideoFormat.FPS_MAX,
+    private val surfaceInput: Boolean = false
+) : AutoCloseable {
     private val codec: MediaCodec
     private val info = MediaCodec.BufferInfo()
     private var configured = false
 
+    /** Surface où la carte graphique dessine les images (mode [surfaceInput]). */
+    val inputSurface: Surface?
+
     init {
         // Niveau 3.1 si possible ; sinon le même format sans niveau (removeKey n'existe qu'à partir d'Android 10).
         fun format(withLevel: Boolean) = MediaFormat.createVideoFormat(MIME, width, height).apply {
-            setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
+            setInteger(
+                MediaFormat.KEY_COLOR_FORMAT,
+                if (surfaceInput) MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface else MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible
+            )
             setInteger(MediaFormat.KEY_FRAME_RATE, fps)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
             setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline)
@@ -40,8 +51,12 @@ class H264Encoder(private val width: Int, private val height: Int, bps: Int, pri
             format.setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)
         }
         codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        inputSurface = if (surfaceInput) codec.createInputSurface() else null
         codec.start()
     }
+
+    /** Récupère les images déjà codées, sans attendre (mode [surfaceInput]). */
+    fun pump() = drain(false)
 
     /** Code [frame] au temps [ptsUs]. */
     fun encode(frame: I420, ptsUs: Long) {
@@ -55,6 +70,10 @@ class H264Encoder(private val width: Int, private val height: Int, bps: Int, pri
 
     /** Fin du flux : vide l'encodeur. */
     fun finish() {
+        if (surfaceInput) {
+            codec.signalEndOfInputStream()
+            return drain(true)
+        }
         val index = dequeueInput()
         codec.queueInputBuffer(index, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
         drain(true)
@@ -97,6 +116,7 @@ class H264Encoder(private val width: Int, private val height: Int, bps: Int, pri
 
     override fun close() {
         runCatching { codec.stop() }
+        inputSurface?.release()
         codec.release()
     }
 

@@ -83,13 +83,14 @@ fun VideoScreen(session: Session, onDone: () -> Unit) {
 
     LaunchedEffect(Unit) {
         if (threadId == null || source == null) { onDone(); return@LaunchedEffect }
-        val transcoder = VideoTranscoder(session.videoFaces)
         stage = try {
+            // Carte graphique d'abord, traitement processeur en secours.
             val result = withContext(Dispatchers.Default) {
                 when (source) {
-                    is VideoDraft.Source.Recorded -> transcoder.run(VideoInput.Memory(source.mp4), { progress = it })
+                    is VideoDraft.Source.Recorded ->
+                        GpuVideoTranscoder.runWithFallback(session.videoFaces, { VideoInput.Memory(source.mp4) }) { progress = it }
                     is VideoDraft.Source.Gallery -> context.contentResolver.openFileDescriptor(source.uri, "r")?.use { pfd ->
-                        transcoder.run(VideoInput.File(pfd.fileDescriptor), { progress = it })
+                        GpuVideoTranscoder.runWithFallback(session.videoFaces, { VideoInput.File(pfd.fileDescriptor) }) { progress = it }
                     } ?: throw IllegalArgumentException("vidéo introuvable")
                 }
             }
