@@ -41,16 +41,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.ImageShader
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -64,7 +62,6 @@ import app.calc.scientific.ui.IconAction
 import app.calc.scientific.ui.PrimaryButton
 import app.calc.scientific.ui.theme.LineIcons
 import app.calc.scientific.ui.theme.Palette
-import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 
@@ -88,7 +85,6 @@ fun PhotoEditorScreen(draft: PhotoDraft<Bitmap>, onClose: () -> Unit, onSend: (B
     }
     val faces by draft.faces.collectAsState()
     val image = remember(photo) { photo.asImageBitmap() }
-    val noise = remember(photo) { noiseFor(photo.width, photo.height) }
     val state = remember(faces) { faces?.let { list -> PhotoEditState(list.map(MaskGeometry::faceEllipse)) } }
     var rev by remember { mutableIntStateOf(0) }
     var large by remember { mutableStateOf(true) }
@@ -109,7 +105,7 @@ fun PhotoEditorScreen(draft: PhotoDraft<Bitmap>, onClose: () -> Unit, onSend: (B
         }
 
         Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(0.dp))) {
-            MaskCanvas(image, noise, state, rev, brushRadius = max(photo.width, photo.height) * if (large) BRUSH_LARGE else BRUSH_FINE) { rev++ }
+            MaskCanvas(image, state, rev, brushRadius = max(photo.width, photo.height) * if (large) BRUSH_LARGE else BRUSH_FINE) { rev++ }
             androidx.compose.animation.AnimatedVisibility(faces == null, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
                 Box(Modifier.fillMaxSize().background(Palette.Scrim), contentAlignment = Alignment.Center) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -156,15 +152,8 @@ private fun BrushChoice(label: String, selected: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** Bruit de prévisualisation, aux mêmes grains que la gravure ; la gravure finale retire un nouvel aléa. */
-private fun noiseFor(w: Int, h: Int): ImageBitmap {
-    val px = IntArray(w * h)
-    MaskBaker.bake(px, w, h, listOf(Mask.Stroke(listOf(w / 2f to h / 2f), hypot(w.toFloat(), h.toFloat()))))
-    return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888).asImageBitmap()
-}
-
 @Composable
-private fun MaskCanvas(image: ImageBitmap, noise: ImageBitmap, state: PhotoEditState?, rev: Int, brushRadius: Float, onEdited: () -> Unit) {
+private fun MaskCanvas(image: ImageBitmap, state: PhotoEditState?, rev: Int, brushRadius: Float, onEdited: () -> Unit) {
     var view by remember { mutableStateOf(IntSize.Zero) }
     var scale by remember { mutableFloatStateOf(0f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
@@ -177,7 +166,6 @@ private fun MaskCanvas(image: ImageBitmap, noise: ImageBitmap, state: PhotoEditS
         return Offset(axis(o.x, image.width.toFloat(), view.width.toFloat()), axis(o.y, image.height.toFloat(), view.height.toFloat()))
     }
     if (fit > 0f && scale == 0f) { scale = fit; offset = clampOffset(Offset.Zero, fit) }
-    val shader = remember(noise) { ShaderBrush(ImageShader(noise)) }
 
     Canvas(
         Modifier.fillMaxSize()
@@ -229,7 +217,7 @@ private fun MaskCanvas(image: ImageBitmap, noise: ImageBitmap, state: PhotoEditS
             state.faces.forEachIndexed { i, e ->
                 val r = Rect(e.cx - e.rx, e.cy - e.ry, e.cx + e.rx, e.cy + e.ry)
                 if (i in state.hidden) {
-                    clipPath(Path().apply { addOval(r) }) { drawImage(noise) }
+                    drawOval(Color.Black, r.topLeft, r.size)
                 } else {
                     val w = 2.dp.toPx() / scale
                     drawOval(Palette.Mint, r.topLeft, r.size, style = Stroke(w, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4 * w, 3 * w))))
@@ -241,7 +229,7 @@ private fun MaskCanvas(image: ImageBitmap, noise: ImageBitmap, state: PhotoEditS
                     if (s.points.size == 1) lineTo(s.points[0].first + 0.01f, s.points[0].second)
                     s.points.drop(1).forEach { lineTo(it.first, it.second) }
                 }
-                drawPath(path, shader, style = Stroke(2 * s.radius, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                drawPath(path, Color.Black, style = Stroke(2 * s.radius, cap = StrokeCap.Round, join = StrokeJoin.Round))
             }
         }
     }

@@ -1,0 +1,115 @@
+# SPDX-License-Identifier: MIT
+#
+# Build reproductible : prouve qu'un APK publié correspond exactement au code source de son tag.
+#
+# - Lancement manuel seulement (onglet Actions, « Run workflow ») : jamais sur une PR ni à la
+#   fusion, pour ne pas allonger chaque publication.
+# - Recompile, sans clé de signature, le code du tag v<version>, avec le même JDK et les mêmes
+#   numéros de version que la release.
+# - Compare le résultat à l'APK publié, signature mise à part (apksigcopier, l'outil de F-Droid) :
+#   la signature de l'APK publié, recopiée sur l'APK recompilé, doit donner un fichier identique
+#   octet pour octet.
+# - En cas d'écart, la liste des fichiers qui diffèrent est jointe à l'exécution.
+name: Build reproductible
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version publiée à vérifier, sans le v (exemple : 1.0.57)"
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: APK ${{ matrix.variant }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: universel
+            suffix: ""
+            gradle_args: ""
+          - variant: arm64
+            suffix: "-arm64"
+            gradle_args: "-Pabi=arm64"
+    env:
+      VERSION_NAME: ${{ inputs.version }}
+    steps:
+      - name: Numéros de version de la release
+        run: |
+          if ! echo "$VERSION_NAME" | grep -Eq '^1\.0\.[0-9]+$'; then
+            echo "::error::Version attendue de la forme 1.0.<numéro>, reçu « $VERSION_NAME »"
+            exit 1
+          fi
+          # La release v1.0.N a été construite avec VERSION_CODE = N (numéro d'exécution).
+          echo "VERSION_CODE=${VERSION_NAME##*.}" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v4
+        with:
+          ref: v${{ inputs.version }}
+
+      - name: APK publié
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p published
+          gh release download "v$VERSION_NAME" --repo "$GITHUB_REPOSITORY" --dir published \
+            --pattern "calculator-v${VERSION_NAME}${{ matrix.suffix }}.apk"
+          ls -la published
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Recompiler sans signature
+        run: ./gradlew :app:assembleRelease ${{ matrix.gradle_args }} --stacktrace
+
+      - name: Comparer, signature mise à part
+        run: |
+          set -o pipefail
+          pip install --quiet apksigcopier==1.1.1
+          BUILT=$(ls app/build/outputs/apk/release/*-unsigned.apk | head -n1)
+          PUBLISHED="published/calculator-v${VERSION_NAME}${{ matrix.suffix }}.apk"
+          sha256sum "$BUILT" "$PUBLISHED"
+          if apksigcopier compare "$PUBLISHED" --unsigned "$BUILT"; then
+            echo "### APK ${{ matrix.variant }} v$VERSION_NAME : reproductible" >> "$GITHUB_STEP_SUMMARY"
+            echo "L'APK publié correspond exactement au code du tag, signature mise à part." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          python3 - "$PUBLISHED" "$BUILT" > differences.txt <<'EOF'
+          import sys, zipfile, hashlib
+          def entries(path):
+              with zipfile.ZipFile(path) as z:
+                  return {i.filename: hashlib.sha256(z.read(i)).hexdigest() for i in z.infolist()
+                          if not (i.filename.startswith("META-INF/") and i.filename.split(".")[-1] in ("SF", "RSA", "EC", "DSA", "MF"))}
+          a, b = entries(sys.argv[1]), entries(sys.argv[2])
+          for name in sorted(set(a) | set(b)):
+              if a.get(name) != b.get(name):
+                  state = "absent du recompilé" if name not in b else "absent du publié" if name not in a else "contenu différent"
+                  print(f"{name} : {state}")
+          EOF
+          cat differences.txt
+          {
+            echo "### APK ${{ matrix.variant }} v$VERSION_NAME : écarts"
+            echo '```'
+            head -n 50 differences.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::error::L'APK recompilé diffère de l'APK publié (voir differences.txt)"
+          exit 1
+
+      - name: Liste des écarts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ecarts-${{ matrix.variant }}
+          path: differences.txt
+          if-no-files-found: ignore

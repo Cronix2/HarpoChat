@@ -40,9 +40,41 @@
   - chargements sans saut ;
   - code leurre, qui ouvre un espace factice sans réseau (note `2026-12-06-code-leurre-design.md`).
 
+- **Fiabilité du 2026-12-06** (note `2026-12-06-fiabilite-design.md`) :
+  - dépendances inutiles retirées ;
+  - build reproductible lancé à la main ;
+  - journal des incidents local ;
+  - masques noirs ;
+  - débit app verrouillée à 0,5 paquet/s ;
+  - bouton de vérification réservé aux contacts invités à distance.
+
 ## À faire
 
-Tout ce qui relève de l'app est fait. Restent des points qui dépendent d'autres personnes, d'un vrai téléphone, ou d'un choix futur.
+### 0. Lots décidés le 2026-12-06 (après l'évaluation de l'app)
+
+Dans cet ordre, un lot par PR :
+1. **Conversation**, inspirée de WhatsApp et de Discord :
+   - coches d'état (envoyé, remis, lu) ;
+   - séparateurs de date ;
+   - glisser un message vers la gauche pour ses infos (date, heure, état), vers la droite pour y répondre ;
+   - réponse citée, mise en forme (gras, italique, souligné, barré, surligné, citation) ;
+   - spoilers sur du texte, une image, une vidéo ou un vocal.
+2. **Apparence** :
+   - thème clair ;
+   - refonte complète des réglages et de la fiche du contact (moins de texte) ;
+   - accessibilité : descriptions pour TalkBack, affichage correct avec la plus grande taille de police.
+3. **Vidéo sur la carte graphique** :
+   - traitement des images par OpenGL ;
+   - un seul décodage ;
+   - débit estimé pour éviter le second encodage.
+   - Aucun visage ne doit rester visible.
+4. **Listes de diffusion** : un message envoyé séparément à plusieurs contacts, qui ne se voient pas. Un média n'est déposé qu'une fois, la même clé part à chacun (conseil de l'équipe serveur).
+5. **Chiffrement regroupé dans le noyau** (corekit v0.6.0, avec l'équipe serveur) :
+   - appairage, enveloppes des contacts et des groupes, bourrage ;
+   - par des opérations de haut niveau (choix du porteur du projet), formats inchangés octet pour octet ;
+   - Bouncy Castle quitte l'app.
+
+Restent aussi des points qui dépendent d'autres personnes ou d'un choix futur.
 
 ### 1. Hors de l'app
 
@@ -50,22 +82,21 @@ Tout ce qui relève de l'app est fait. Restent des points qui dépendent d'autre
   - Le second nœud racine prévu (VPS) reste à installer.
   - Puis environ 5 nœuds bénévoles, par parrainage.
 - **Serveur v0.5.1** (PR #21 côté serveur) : un changement de débit s'applique tout de suite. Elle complète le temps réel plus rapide après verrouillage.
-- **Débit plancher en arrière-plan** : gardé à 0,1 paquet/s (décision du porteur du projet, 2026-12-06).
+- **Relecture de sécurité par un tiers** : prise en charge par le porteur du projet.
 
 ### 2. Essais sur de vrais téléphones
 
-- Aperçu de la caméra des photos (noir sur l'émulateur), caméra vidéo de l'app, voix réelle dans un vocal.
-- Scan des QR pour l'ajout d'un contact et sa vérification.
-- Durée de traitement d'une vidéo (133 s pour 28 s sur l'émulateur).
+- Faits par le porteur du projet, y compris sur GrapheneOS (Android sans services Google) : l'app y fonctionne.
+- Reste à essayer : la diffusion, une fois construite.
 
 ### 3. Limites connues, documentées
 
 - Une simple clé de session de groupe reçue app verrouillée déclenche la notification « Nouveau résultat » sans message à lire : le service ne peut pas la distinguer sans déchiffrer.
 - Le transfert du rôle d'administrateur n'est possible que vers un membre qui connaît tous les autres.
 - Le volume d'un envoi de média reste visible sur le réseau, atténué par les paliers (décision du 2026-12-04).
-- Code leurre : une analyse des fichiers du téléphone montre que la base factice contient des données (sa taille), sans pouvoir les lire.
+- Code leurre : une analyse des fichiers du téléphone montre que la base factice contient des données (sa taille), sans pouvoir les lire. Jugé suffisant par le porteur du projet (2026-12-06).
 
-### 4. Reporté
+### 4. Écarté
 
-- **Diffusion** (un expéditeur, des destinataires qui ne se voient pas).
-- **Tests sur appareil dans la CI** : ils passent à la main sur l'émulateur (111 tests).
+- **Tests sur appareil dans la CI** : trop longs (décision du porteur du projet, 2026-12-06). Ils passent à la main sur l'émulateur.
+- **Remplacer LiteRT, passer de JNA à JNI, découper `PostOffice`** : aucun gain pratique (2026-12-06).

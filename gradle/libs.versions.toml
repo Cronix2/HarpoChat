@@ -1,85 +1,44 @@
 [versions]
-navigationVersion = "2.9.3"
-sqlcipherAndroidVersion = "4.6.1"
-jsonVersion = "20240303"
-activityVersion = "1.10.1"
 agp = "8.12.0"
-androidJunitVersion = "1.3.0"
-camerax = "1.4.2"
-composeBomVersion = "2025.08.01"
-core = "3.5.3"
-coreVersion = "1.17.0"
-espressoVersion = "3.7.0"
 kotlin = "2.0.21"
-coreKtx = "1.10.1"
-junit = "4.13.2"
-junitVersion = "1.1.5"
-espressoCore = "3.5.1"
-kotlinVersion = "1.10.2"
-lifecycleRuntimeKtx = "2.6.1"
-activityCompose = "1.8.0"
-composeBom = "2024.09.00"
-lifecycleRuntimeKtxVersion = "2.9.3"
+composeBomVersion = "2025.08.01"
+activityVersion = "1.10.1"
+coreVersion = "1.17.0"
 lifecycleVersion = "2.9.3"
-material = "1.12.0"
-mlkitVersion = "17.3.0"
-securityVersion = "1.1.0"
-signalVersion = "2.8.1"
-sqlcipherVersion = "4.5.4"
+navigationVersion = "2.9.3"
+kotlinxCoroutinesVersion = "1.10.2"
+sqlcipherAndroidVersion = "4.6.1"
 sqliteVersion = "2.5.2"
-zxingAndroidEmbedded = "4.3.0"
+zxingCoreVersion = "3.5.3"
+junit = "4.13.2"
+jsonVersion = "20240303"
+androidJunitVersion = "1.3.0"
+espressoVersion = "3.7.0"
 
 [libraries]
+androidx-compose-bom-v20250801 = { module = "androidx.compose:compose-bom", version.ref = "composeBomVersion" }
+androidx-compose-ui-ui = { module = "androidx.compose.ui:ui" }
+androidx-compose-ui-ui-test-manifest = { module = "androidx.compose.ui:ui-test-manifest" }
+ui-graphics = { module = "androidx.compose.ui:ui-graphics" }
+material3 = { module = "androidx.compose.material3:material3" }
+ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4" }
+androidx-activity-compose-v1101 = { module = "androidx.activity:activity-compose", version.ref = "activityVersion" }
+androidx-core-ktx-v1170 = { module = "androidx.core:core-ktx", version.ref = "coreVersion" }
+androidx-lifecycle-runtime-ktx-v293 = { module = "androidx.lifecycle:lifecycle-runtime-ktx", version.ref = "lifecycleVersion" }
+androidx-lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycleVersion" }
+androidx-lifecycle-viewmodel-compose = { module = "androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "lifecycleVersion" }
 androidx-lifecycle-process = { module = "androidx.lifecycle:lifecycle-process", version.ref = "lifecycleVersion" }
 androidx-navigation-compose = { module = "androidx.navigation:navigation-compose", version.ref = "navigationVersion" }
+kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "kotlinxCoroutinesVersion" }
 sqlcipher-android = { module = "net.zetetic:sqlcipher-android", version.ref = "sqlcipherAndroidVersion" }
-json = { module = "org.json:json", version.ref = "jsonVersion" }
-android-database-sqlcipher = { module = "net.zetetic:android-database-sqlcipher", version.ref = "sqlcipherVersion" }
-androidx-activity-compose-v1101 = { module = "androidx.activity:activity-compose", version.ref = "activityVersion" }
-androidx-camera-camera2 = { module = "androidx.camera:camera-camera2", version.ref = "camerax" }
-androidx-camera-core = { module = "androidx.camera:camera-core", version.ref = "camerax" }
-androidx-camera-lifecycle = { module = "androidx.camera:camera-lifecycle", version.ref = "camerax" }
-androidx-camera-view = { module = "androidx.camera:camera-view", version.ref = "camerax" }
-androidx-compose-bom-v20250801 = { module = "androidx.compose:compose-bom", version.ref = "composeBomVersion" }
-androidx-compose-ui-ui-test-manifest = { module = "androidx.compose.ui:ui-test-manifest" }
-androidx-compose-ui-ui = { module = "androidx.compose.ui:ui" }
-androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
-androidx-core-ktx-v1170 = { module = "androidx.core:core-ktx", version.ref = "coreVersion" }
-androidx-espresso-core-v370 = { module = "androidx.test.espresso:espresso-core", version.ref = "espressoVersion" }
-androidx-junit-v130 = { module = "androidx.test.ext:junit", version.ref = "androidJunitVersion" }
-androidx-lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycleVersion" }
-androidx-lifecycle-runtime-ktx-v293 = { module = "androidx.lifecycle:lifecycle-runtime-ktx", version.ref = "lifecycleRuntimeKtxVersion" }
-androidx-lifecycle-viewmodel-compose = { module = "androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "lifecycleVersion" }
-androidx-security-crypto-ktx = { module = "androidx.security:security-crypto-ktx", version.ref = "securityVersion" }
 androidx-sqlite-ktx = { module = "androidx.sqlite:sqlite-ktx", version.ref = "sqliteVersion" }
-barcode-scanning = { module = "com.google.mlkit:barcode-scanning", version.ref = "mlkitVersion" }
-core = { module = "com.google.zxing:core", version.ref = "core" }
+core = { module = "com.google.zxing:core", version.ref = "zxingCoreVersion" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
-androidx-junit = { group = "androidx.test.ext", name = "junit", version.ref = "junitVersion" }
-androidx-espresso-core = { group = "androidx.test.espresso", name = "espresso-core", version.ref = "espressoCore" }
-androidx-lifecycle-runtime-ktx = { group = "androidx.lifecycle", name = "lifecycle-runtime-ktx", version.ref = "lifecycleRuntimeKtx" }
-androidx-activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activityCompose" }
-androidx-compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "composeBom" }
-androidx-ui = { group = "androidx.compose.ui", name = "ui" }
-androidx-ui-graphics = { group = "androidx.compose.ui", name = "ui-graphics" }
-androidx-ui-tooling = { group = "androidx.compose.ui", name = "ui-tooling" }
-androidx-ui-tooling-preview = { group = "androidx.compose.ui", name = "ui-tooling-preview" }
-androidx-ui-test-manifest = { group = "androidx.compose.ui", name = "ui-test-manifest" }
-androidx-ui-test-junit4 = { group = "androidx.compose.ui", name = "ui-test-junit4" }
-androidx-material3 = { group = "androidx.compose.material3", name = "material3" }
-kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "kotlinVersion" }
-material = { module = "com.google.android.material:material", version.ref = "material" }
-material-icons-extended = { module = "androidx.compose.material:material-icons-extended" }
-material3 = { module = "androidx.compose.material3:material3" }
-signal-protocol-java = { module = "org.whispersystems:signal-protocol-java", version.ref = "signalVersion" }
-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4" }
-ui-tooling = { module = "androidx.compose.ui:ui-tooling" }
-ui-tooling-preview = { module = "androidx.compose.ui:ui-tooling-preview" }
-ui-graphics = { module = "androidx.compose.ui:ui-graphics" }
-zxing-android-embedded = { module = "com.journeyapps:zxing-android-embedded", version.ref = "zxingAndroidEmbedded" }
+json = { module = "org.json:json", version.ref = "jsonVersion" }
+androidx-junit-v130 = { module = "androidx.test.ext:junit", version.ref = "androidJunitVersion" }
+androidx-espresso-core-v370 = { module = "androidx.test.espresso:espresso-core", version.ref = "espressoVersion" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
 kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
-

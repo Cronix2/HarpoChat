@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 package app.calc.scientific.messaging
 
+import app.calc.scientific.security.Incidents
 import kotlinx.coroutines.CancellationException
 
 /** Message affiché quand une action (de groupe, notamment) n'a pas abouti. */
@@ -17,5 +18,6 @@ suspend fun actionError(block: suspend () -> Unit): String? = try {
 } catch (e: CancellationException) {
     throw e
 } catch (t: Throwable) {
+    Incidents.record("action", t)
     ACTION_FAILED
 }

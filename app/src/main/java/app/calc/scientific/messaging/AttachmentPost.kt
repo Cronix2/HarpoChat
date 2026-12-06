@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 package app.calc.scientific.messaging
 
+import app.calc.scientific.security.Incidents
 import android.util.Log
 import androidx.room.withTransaction
 import app.calc.scientific.data.ATT_DOWNLOADING
@@ -140,6 +141,7 @@ class AttachmentPost(
             throw e
         } catch (t: Throwable) {
             Log.d(TAG, "téléchargement : ${t.message}")
+            Incidents.record("média reçu", t)
             attachments.setState(messageId, ATT_DOWNLOAD_FAILED, clock())
         } finally {
             release(messageId)
@@ -215,6 +217,7 @@ class AttachmentPost(
             throw e
         } catch (t: Throwable) {
             Log.d(TAG, "envoi : ${t.message}")
+            Incidents.record("média envoyé", t)
             attachments.setState(id, ATT_UPLOAD_FAILED, clock())
         } finally {
             release(id)

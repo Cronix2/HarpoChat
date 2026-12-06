@@ -2,31 +2,14 @@
 package app.calc.scientific.media.video
 
 import app.calc.scientific.media.Ellipse
-import app.calc.scientific.media.MaskBaker
 import java.nio.ByteBuffer
-import java.security.SecureRandom
 import kotlin.math.ceil
 import kotlin.math.floor
-import kotlin.random.Random
-import kotlin.random.asKotlinRandom
 
 /** Plan d'une image YUV (luminance ou chrominance) : tampon, pas de ligne et pas de pixel. */
 class Plane(val buf: ByteBuffer, val rowStride: Int, val pixelStride: Int) {
     fun at(x: Int, y: Int): Int = buf.get(y * rowStride + x * pixelStride).toInt() and 0xff
     fun put(x: Int, y: Int, v: Byte) { buf.put(y * rowStride + x * pixelStride, v) }
-}
-
-/**
- * Grain des masques d'une vidéo : une couleur YUV aléatoire par case de [grain] px, tirée une
- * fois pour toute la vidéo (le masque ne scintille pas). Rien ne dépend des pixels d'origine.
- */
-class NoiseGrid(val w: Int, val h: Int, rnd: Random = SecureRandom().asKotlinRandom(), val grain: Int = MaskBaker.GRAIN) {
-    val cols = (w + grain - 1) / grain
-    private val rows = (h + grain - 1) / grain
-    val y = ByteArray(cols * rows) { rnd.nextInt(16, 236).toByte() }
-    val u = ByteArray(cols * rows) { rnd.nextInt(16, 241).toByte() }
-    val v = ByteArray(cols * rows) { rnd.nextInt(16, 241).toByte() }
-    fun cell(x: Int, yy: Int) = (yy / grain) * cols + x / grain
 }
 
 /** Image de sortie en YUV 4:2:0 planaire (I420), en mémoire. */
@@ -46,20 +29,19 @@ class I420(val w: Int, val h: Int) {
         sampleInto(srcW / 2, srcH / 2, w / 2, h / 2, rotation, vP, v)
     }
 
-    /** Grave les ovales [masks] avec le grain [grid] (luminance et chrominance). */
-    fun bake(masks: List<Ellipse>, grid: NoiseGrid) {
+    /** Grave les ovales [masks] en noir uni (luminance et chrominance). */
+    fun bake(masks: List<Ellipse>) {
         for (m in masks) {
             val x0 = floor(m.cx - m.rx).toInt().coerceAtLeast(0); val x1 = ceil(m.cx + m.rx).toInt().coerceAtMost(w - 1)
             val y0 = floor(m.cy - m.ry).toInt().coerceAtLeast(0); val y1 = ceil(m.cy + m.ry).toInt().coerceAtMost(h - 1)
             for (yy in y0..y1) for (x in x0..x1) {
-                if (m.contains(x + 0.5f, yy + 0.5f)) y[yy * w + x] = grid.y[grid.cell(x, yy)]
+                if (m.contains(x + 0.5f, yy + 0.5f)) y[yy * w + x] = BLACK_Y.toByte()
             }
             val cw = w / 2
             for (cy in (y0 / 2)..minOf(y1 / 2, h / 2 - 1)) for (cx in (x0 / 2)..minOf(x1 / 2, cw - 1)) {
-                // Le pixel de chrominance couvre 2×2 pixels : il est grisé si son centre est sous le masque.
+                // Le pixel de chrominance couvre 2×2 pixels : il est neutre si son centre est sous le masque.
                 if (m.contains(2 * cx + 1f, 2 * cy + 1f)) {
-                    val c = grid.cell(2 * cx, 2 * cy)
-                    u[cy * cw + cx] = grid.u[c]; v[cy * cw + cx] = grid.v[c]
+                    u[cy * cw + cx] = NEUTRAL_C.toByte(); v[cy * cw + cx] = NEUTRAL_C.toByte()
                 }
             }
         }
@@ -90,9 +72,13 @@ class I420(val w: Int, val h: Int) {
 
     private fun clamp(f: Float) = f.toInt().coerceIn(0, 255)
 
-    private companion object {
+    companion object {
+        /** Noir en YUV « plage vidéo » (BT.601) : luminance 16, chrominance neutre 128. */
+        const val BLACK_Y = 16
+        private const val NEUTRAL_C = 128
+
         /** Un plan : sortie [outW]×[outH] tirée de la source [srcW]×[srcH] tournée de [rotation]. */
-        fun sampleInto(srcW: Int, srcH: Int, outW: Int, outH: Int, rotation: Int, p: Plane, out: ByteArray) {
+        private fun sampleInto(srcW: Int, srcH: Int, outW: Int, outH: Int, rotation: Int, p: Plane, out: ByteArray) {
             val turned = rotation % 180 != 0
             val dispW = if (turned) srcH else srcW
             val dispH = if (turned) srcW else srcH
@@ -113,7 +99,7 @@ class I420(val w: Int, val h: Int) {
         }
 
         /** Valeur source au point (du, dv) de l'image tournée. */
-        fun pick(p: Plane, srcW: Int, srcH: Int, rotation: Int, du: Float, dv: Float): Int {
+        private fun pick(p: Plane, srcW: Int, srcH: Int, rotation: Int, du: Float, dv: Float): Int {
             val x: Float; val y: Float
             when (rotation) {
                 90 -> { x = dv; y = srcH - du }

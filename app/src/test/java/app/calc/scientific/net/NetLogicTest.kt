@@ -97,4 +97,13 @@ class NetLogicTest {
         assertEquals(1.0, CoverSchedule.downRate(1.0, 4.0, boosted = false, nowMs = 0, warmUntilMs = 0), 0.0)
         assertEquals(45_000L, CoverSchedule.BACKGROUND_WARMUP_MS)
     }
+
+    @Test fun app_verrouillee_au_rythme_de_l_app_ouverte() {
+        // Décision du porteur du projet (2026-12-06), feu vert de l'équipe serveur : 0,5 paquet/s
+        // dans chaque sens app verrouillée, pour environ 2 s de latence au lieu de 10 s.
+        assertEquals(0.5, CoverSchedule.UP_RATE_BACKGROUND_HZ, 0.0)
+        assertEquals(0.5, CoverSchedule.DOWN_RATE_BACKGROUND_HZ, 0.0)
+        // Toujours aucun loop app verrouillée : leurs retours rallongeraient l'attente d'un PUSH.
+        assertFalse(CoverSchedule.LOOPS_IN_BACKGROUND)
+    }
 }

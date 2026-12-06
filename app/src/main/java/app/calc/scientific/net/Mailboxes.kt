@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 package app.calc.scientific.net
 
+import app.calc.scientific.security.Incidents
 import android.util.Log
 import org.corekit.FfiBlob
 import org.corekit.FfiHop
@@ -158,6 +159,7 @@ internal class Mailboxes(
                 if (job.replica == null) { expand(job, c); null } else build(job, c)
             } catch (t: Throwable) {
                 Log.d(TAG, "paquet LARGE abandonné : ${t.message}")
+                Incidents.record("réception : morceau de média", t)
                 null
             }
             if (packet != null) return@synchronized packet
@@ -212,6 +214,7 @@ internal class Mailboxes(
                 if (job.replica == null) { expand(job, c); null } else build(job, c)
             } catch (t: Throwable) {
                 Log.d(TAG, "paquet abandonné : ${t.message}")
+                Incidents.record("réception : paquet", t)
                 null
             }
             if (packet != null) return@synchronized packet

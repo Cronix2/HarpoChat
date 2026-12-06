@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 package app.calc.scientific.media.video
 
+import app.calc.scientific.security.Incidents
 import android.graphics.SurfaceTexture
 import android.media.MediaPlayer
 import android.view.Surface
@@ -96,6 +97,7 @@ fun VideoScreen(session: Session, onDone: () -> Unit) {
         } catch (e: TooLargeException) {
             Stage.Failed("Cette vidéo reste trop lourde une fois compressée. Essayez une vidéo plus courte ou moins détaillée.")
         } catch (t: Throwable) {
+            Incidents.record("préparation d'une vidéo", t)
             Stage.Failed("Cette vidéo ne peut pas être lue.")
         } finally {
             // L'enregistrement brut disparaît dès la fin du traitement, réussi ou non.

@@ -87,6 +87,10 @@ android {
         versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 1
         versionName = System.getenv("VERSION_NAME") ?: "1.0-dev"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // Version du noyau embarqué (app/core-version.txt), citée dans le journal des incidents.
+        val coreTag = file("core-version.txt").takeIf { it.exists() }?.readLines()
+            ?.firstOrNull { it.startsWith("tag:") }?.substringAfter(':')?.trim() ?: "inconnue"
+        buildConfigField("String", "CORE_VERSION", "\"$coreTag\"")
         // Architectures fournies par le noyau harpochat-core : les autres (mips, x86 32 bits,
         // apportées par JNA ou SQLCipher) planteraient au premier appel réseau.
         // `-Pabi=arm64` : APK réduit aux téléphones 64 bits récents (environ la moitié du poids).
@@ -150,10 +154,7 @@ dependencies {
     implementation(libs.androidx.activity.compose.v1101)
     implementation(libs.androidx.compose.ui.ui)
     implementation(libs.ui.graphics)
-    implementation(libs.ui.tooling.preview)
     implementation(libs.material3)
-    implementation(libs.material.icons.extended)
-    debugImplementation(libs.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.ui.test.manifest)
 
     // ---------- Architecture ----------

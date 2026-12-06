@@ -316,7 +316,8 @@ private fun ContactSheet(
                 style = MaterialTheme.typography.bodySmall, color = Palette.Muted
             )
             PrimaryButton("Renommer", { onRename(draft.trim()) }, Modifier.fillMaxWidth(), enabled = draft.isNotBlank() && draft.trim() != current)
-            if (onVerify != null) SecondaryButton(if (verified) "Code de sécurité" else "Vérifier le contact", onVerify, Modifier.fillMaxWidth(), icon = LineIcons.ShieldCheck)
+            // Un contact ajouté en personne est vérifié d'office : le code ne sert qu'aux contacts invités à distance.
+            if (onVerify != null && !verified) SecondaryButton("Vérifier en personne", onVerify, Modifier.fillMaxWidth(), icon = LineIcons.ShieldCheck)
             SecondaryButton(if (mediaCount > 0) "Photos, vidéos et vocaux · $mediaCount" else "Photos, vidéos et vocaux", onMedia, Modifier.fillMaxWidth(), icon = LineIcons.Image)
             if (onDelete != null) {
                 AnimatedContent(targetState = blocked to confirmDelete, transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) }, label = "suppression") { (b, confirming) ->

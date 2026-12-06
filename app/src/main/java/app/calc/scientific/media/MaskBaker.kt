@@ -1,20 +1,19 @@
 // SPDX-License-Identifier: MIT
 package app.calc.scientific.media
 
-import java.security.SecureRandom
-import java.util.Random
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Gravure des masques : chaque pixel couvert est remplacé par la couleur de son grain,
- * tirée au hasard. Rien ne dépend des pixels d'origine et le bord est net : aucune
- * information du visage ne survit sous le masque.
+ * Gravure des masques : chaque pixel couvert devient noir opaque (décision du porteur du projet,
+ * 2026-12-06). Rien ne dépend des pixels d'origine et le bord est net : aucune information du
+ * visage ne survit sous le masque.
  */
 object MaskBaker {
-    const val GRAIN = 6
+    /** Noir opaque (ARGB). */
+    const val BLACK = 0xFF000000.toInt()
     /** Plafond de la photo encodée : le palier de 1 Mo des pièces jointes. */
     const val MAX_BYTES = 1 shl 20
 
@@ -27,23 +26,13 @@ object MaskBaker {
         }
     }
 
-    fun bake(pixels: IntArray, w: Int, h: Int, masks: List<Mask>, rnd: Random = SecureRandom(), grain: Int = GRAIN) {
-        val cols = (w + grain - 1) / grain
-        val rows = (h + grain - 1) / grain
-        val palette = IntArray(cols * rows) { noiseColor(rnd) }
+    fun bake(pixels: IntArray, w: Int, h: Int, masks: List<Mask>) {
         for (m in masks) {
             val (x0, y0, x1, y1) = bounds(m, w, h) ?: continue
             for (y in y0..y1) for (x in x0..x1) {
-                if (covers(m, x, y)) pixels[y * w + x] = palette[(y / grain) * cols + x / grain]
+                if (covers(m, x, y)) pixels[y * w + x] = BLACK
             }
         }
-    }
-
-    /** Gris aléatoire légèrement teinté de menthe, opaque. */
-    private fun noiseColor(rnd: Random): Int {
-        val g = 40 + rnd.nextInt(161)
-        val r = (g * 0.85f).toInt(); val b = (g * 0.92f).toInt()
-        return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
     }
 
     private data class Box(val x0: Int, val y0: Int, val x1: Int, val y1: Int)

@@ -79,7 +79,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 @Composable
-fun SettingsScreen(session: Session, appLock: AppLock, onBack: () -> Unit, onChangeCodes: () -> Unit, onDecoy: () -> Unit = {}) {
+fun SettingsScreen(session: Session, appLock: AppLock, onBack: () -> Unit, onChangeCodes: () -> Unit, onDecoy: () -> Unit = {}, onIncidents: () -> Unit = {}) {
     val repo = session.repo
     val scope = rememberCoroutineScope()
     val level = remember { appLock.protectionLevel() }
@@ -254,6 +254,14 @@ fun SettingsScreen(session: Session, appLock: AppLock, onBack: () -> Unit, onCha
                 "Activés, vos contacts voient « lu » quand vous ouvrez leurs messages, et vous voyez le leur. Désactivés, ni l'un ni l'autre : personne ne sait quand vous lisez.",
                 style = MaterialTheme.typography.bodySmall, color = Palette.Faint, modifier = Modifier.padding(horizontal = 4.dp)
             )
+
+            // Journal des incidents : jamais dans l'espace factice, qui ne reçoit rien de l'appareil.
+            if (!session.decoy) {
+                val incidents by session.incidents.log.collectAsStateWithLifecycle(initialValue = emptyList())
+                Group("Diagnostic") {
+                    SettingRow("Journal des incidents", if (incidents.isEmpty()) "Aucun" else incidents.sumOf { it.count }.toString(), onClick = onIncidents)
+                }
+            }
 
             GroupLabel("À propos")
             Text(
