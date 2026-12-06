@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: MIT
 package app.calc.scientific.ui
 
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -50,6 +54,18 @@ fun IconAction(
     }
 }
 
+/**
+ * Plafonne la taille de police du système pour les éléments d'interface (titres, pastilles,
+ * heures) : à la plus grande taille, ils resteraient sinon coupés au milieu d'un mot. Le texte des
+ * messages, lui, garde la taille choisie.
+ */
+@Composable
+fun CapFontScale(max: Float = 1.3f, content: @Composable () -> Unit) {
+    val d = LocalDensity.current
+    if (d.fontScale <= max) content()
+    else CompositionLocalProvider(LocalDensity provides Density(d.density, max), content = content)
+}
+
 /** En-tête d'écran secondaire : retour + titre. */
 @Composable
 fun ScreenHeader(title: String, onBack: () -> Unit, actions: @Composable RowScope.() -> Unit = {}) {
@@ -59,7 +75,9 @@ fun ScreenHeader(title: String, onBack: () -> Unit, actions: @Composable RowScop
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         IconAction(LineIcons.Back, "Retour", onBack)
-        Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+        CapFontScale {
+            Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        }
         actions()
     }
 }
@@ -135,7 +153,7 @@ fun Avatar(name: String, size: Dp = 50.dp, highlighted: Boolean = false, art: Av
 
 /** Petite pastille d'information (durée éphémère, diffusion, statut…). */
 @Composable
-fun Chip(text: String, modifier: Modifier = Modifier, fg: Color = Palette.Mint, bg: Color = Color(0xFF16241F)) {
+fun Chip(text: String, modifier: Modifier = Modifier, fg: Color = Palette.Mint, bg: Color = Palette.MintChip) = CapFontScale {
     Text(
         text,
         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 11.sp),

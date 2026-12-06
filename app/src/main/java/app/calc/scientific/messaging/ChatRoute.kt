@@ -1,6 +1,19 @@
 // SPDX-License-Identifier: MIT
 package app.calc.scientific.messaging
 
+import androidx.compose.foundation.layout.size
+import app.calc.scientific.ui.AvatarArt
+import app.calc.scientific.ui.Avatar
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.clickable
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -253,7 +266,7 @@ fun ChatRoute(
     if (renaming) {
         thread?.let { t ->
             ContactSheet(
-                t.title, t.verified,
+                t.title, t.verified, summaries.firstOrNull { it.id == threadId }?.art(),
                 onDismiss = { renaming = false },
                 onVerify = if (legacy) null else ({ renaming = false; onVerify() }),
                 mediaCount = photoRows.size,
@@ -280,6 +293,7 @@ fun ChatRoute(
 private fun ContactSheet(
     current: String,
     verified: Boolean,
+    art: AvatarArt?,
     onDismiss: () -> Unit,
     onVerify: (() -> Unit)?,
     mediaCount: Int,
@@ -288,50 +302,65 @@ private fun ContactSheet(
     onRename: (String) -> Unit
 ) {
     var draft by remember { mutableStateOf(current) }
+    var renaming by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var blocked by remember { mutableStateOf<ContactRemoval.Blocker?>(null) }
     val ui = rememberCoroutineScope()
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Palette.Sheet) {
         Column(
             Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Text("Renommer le contact", style = MaterialTheme.typography.titleLarge)
-            Box(
-                Modifier.fillMaxWidth().heightIn(min = 52.dp).background(Palette.Surface, RoundedCornerShape(16.dp))
-                    .padding(horizontal = 16.dp, vertical = 15.dp),
-                contentAlignment = Alignment.CenterStart
-            ) {
-                BasicTextField(
-                    value = draft,
-                    onValueChange = { if (it.length <= 40) draft = it.replace("\n", " ") },
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = Palette.Text),
-                    cursorBrush = SolidColor(Palette.Mint),
-                    modifier = Modifier.fillMaxWidth()
-                )
+            // Identité : image, nom, état de vérification.
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Avatar(current, size = 72.dp, highlighted = verified, art = art)
+                Text(current, style = MaterialTheme.typography.headlineSmall)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(if (verified) LineIcons.ShieldCheck else LineIcons.Warning, null, tint = if (verified) Palette.Mint else Palette.Amber, modifier = Modifier.size(16.dp))
+                    Text(if (verified) "Vérifié en personne" else "Ajouté à distance", style = MaterialTheme.typography.labelLarge, color = if (verified) Palette.Mint else Palette.Amber)
+                }
             }
-            Text(
-                "Ce nom n'est visible que sur ce téléphone. Votre contact ne le voit pas.",
-                style = MaterialTheme.typography.bodySmall, color = Palette.Muted
-            )
-            PrimaryButton("Renommer", { onRename(draft.trim()) }, Modifier.fillMaxWidth(), enabled = draft.isNotBlank() && draft.trim() != current)
-            // Un contact ajouté en personne est vérifié d'office : le code ne sert qu'aux contacts invités à distance.
-            if (onVerify != null && !verified) SecondaryButton("Vérifier en personne", onVerify, Modifier.fillMaxWidth(), icon = LineIcons.ShieldCheck)
-            SecondaryButton(if (mediaCount > 0) "Photos, vidéos et vocaux · $mediaCount" else "Photos, vidéos et vocaux", onMedia, Modifier.fillMaxWidth(), icon = LineIcons.Image)
+            // Actions rapides.
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                QuickAction(LineIcons.Brush, "Renommer", Modifier.weight(1f)) { renaming = !renaming }
+                QuickAction(LineIcons.Image, if (mediaCount > 0) "Médias · $mediaCount" else "Médias", Modifier.weight(1f), onMedia)
+                // Un contact ajouté en personne est vérifié d'office : le code ne sert qu'aux contacts invités à distance.
+                if (onVerify != null && !verified) QuickAction(LineIcons.ShieldCheck, "Vérifier", Modifier.weight(1f), onVerify)
+            }
+            AnimatedVisibility(renaming) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(
+                        Modifier.fillMaxWidth().heightIn(min = 52.dp).background(Palette.Surface, RoundedCornerShape(16.dp))
+                            .padding(horizontal = 16.dp, vertical = 15.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        BasicTextField(
+                            value = draft,
+                            onValueChange = { if (it.length <= 40) draft = it.replace("\n", " ") },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(color = Palette.Text),
+                            cursorBrush = SolidColor(Palette.Mint),
+                            modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Nom du contact" }
+                        )
+                    }
+                    Text("Visible sur ce téléphone seulement.", style = MaterialTheme.typography.labelSmall, color = Palette.Muted)
+                    PrimaryButton("Enregistrer", { onRename(draft.trim()) }, Modifier.fillMaxWidth(), enabled = draft.isNotBlank() && draft.trim() != current)
+                }
+            }
             if (onDelete != null) {
+                HorizontalDivider(color = Palette.Line)
                 AnimatedContent(targetState = blocked to confirmDelete, transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) }, label = "suppression") { (b, confirming) ->
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         when {
                             b != null -> Text(
-                                if (b.contactIsAdmin) "Ce contact administre le groupe « ${b.groupTitle} » : c'est par lui que vous en recevez les clés. Quittez d'abord le groupe."
-                                else "Ce contact est membre du groupe « ${b.groupTitle} », que vous administrez : c'est par vous qu'il en reçoit les clés. Retirez-le d'abord du groupe.",
+                                if (b.contactIsAdmin) "Il administre « ${b.groupTitle} » : quittez d'abord ce groupe."
+                                else "Il est membre de « ${b.groupTitle} », que vous administrez : retirez-le d'abord du groupe.",
                                 style = MaterialTheme.typography.bodySmall, color = Palette.Amber
                             )
                             !confirming -> SecondaryButton("Supprimer le contact", { confirmDelete = true }, Modifier.fillMaxWidth(), danger = true, icon = LineIcons.Trash)
                             else -> {
                                 Text(
-                                    "La conversation, ses photos, vidéos et vocaux, et vos clés avec ce contact seront effacés de ce téléphone. Il n'en saura rien, mais ses messages ne vous parviendront plus : pour vous écrire à nouveau, il faudra refaire l'ajout.",
+                                    "Conversation, médias et clés seront effacés de ce téléphone. Pour vous réécrire, il faudra refaire l'ajout.",
                                     style = MaterialTheme.typography.bodySmall, color = Palette.Muted
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -346,6 +375,20 @@ private fun ContactSheet(
                 }
             }
         }
+    }
+}
+
+/** Bouton d'action rapide de la fiche : icône au-dessus d'un libellé court. */
+@Composable
+private fun QuickAction(icon: ImageVector, label: String, modifier: Modifier, onClick: () -> Unit) {
+    Column(
+        modifier.heightIn(min = 72.dp).clip(RoundedCornerShape(16.dp)).clickable(role = Role.Button, onClick = onClick)
+            .background(Palette.Surface, RoundedCornerShape(16.dp)).padding(vertical = 12.dp, horizontal = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Icon(icon, null, tint = Palette.Mint, modifier = Modifier.size(22.dp))
+        Text(label, style = MaterialTheme.typography.labelLarge, color = Palette.Text, textAlign = TextAlign.Center)
     }
 }
 

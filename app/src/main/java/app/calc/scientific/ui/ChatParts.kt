@@ -120,7 +120,7 @@ internal fun SwipeToAct(fullDate: String, onReply: (() -> Unit)?, onInfo: () -> 
 /* ---------- Séparateur de jour ---------- */
 
 @Composable
-internal fun DaySeparator(label: String) {
+internal fun DaySeparator(label: String) = CapFontScale {
     Box(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
         Text(
             label, style = MaterialTheme.typography.labelMedium, color = Palette.Muted,
@@ -192,7 +192,7 @@ private fun annotated(runs: List<TextFormat.Run>, color: Color, mentionName: ((I
                     TextFormat.Style.STRIKE -> decorations += TextDecoration.LineThrough
                     TextFormat.Style.HIGHLIGHT -> style = style.merge(SpanStyle(background = Palette.Highlight, color = Palette.OnHighlight))
                     TextFormat.Style.SPOILER -> style = style.merge(
-                        if (revealed) SpanStyle(background = spoilerBg) else SpanStyle(color = Color.Transparent, background = spoilerBg)
+                        if (revealed) SpanStyle(background = spoilerBg) else SpanStyle(color = Color.Transparent, background = Palette.SpoilerInk)
                     )
                 }
             }

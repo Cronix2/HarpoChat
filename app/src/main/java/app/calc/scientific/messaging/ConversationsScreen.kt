@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 package app.calc.scientific.messaging
 
+import app.calc.scientific.ui.CapFontScale
 import androidx.compose.ui.draw.alpha
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.LinearEasing
@@ -108,7 +109,7 @@ fun ConversationsScreen(
     Box(Modifier.fillMaxSize().background(Palette.Ink)) {
         LazyColumn(
             Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 120.dp)
+            contentPadding = PaddingValues(bottom = 200.dp)
         ) {
             item(key = "header") {
                 Header(query, { query = it }, net, onLock, onOpenSettings, onNetwork = { showNetwork = true }, onMedia = onOpenMedia)
@@ -139,7 +140,7 @@ fun ConversationsScreen(
                 }
             }
         }
-        Column(
+        CapFontScale { Column(
             Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(20.dp),
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -166,7 +167,7 @@ fun ConversationsScreen(
                 icon = { Icon(LineIcons.Plus, null, Modifier.size(20.dp)) },
                 text = { Text("Ajouter un contact", style = MaterialTheme.typography.labelLarge) }
             )
-        }
+        } }
     }
 
     if (showNetwork) {
@@ -189,7 +190,7 @@ private fun Header(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Conversations", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
+            CapFontScale { Text("Conversations", style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)) }
             IconAction(LineIcons.Image, "Médias", onMedia)
             IconAction(LineIcons.Lock, "Verrouiller", onLock)
             IconAction(LineIcons.Settings, "Réglages", onSettings)
@@ -273,7 +274,7 @@ private fun ThreadRow(t: ThreadSummary, names: Map<Int, String>?, onClick: () ->
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (group) Icon(LineIcons.Users, "Groupe", tint = Palette.Muted, modifier = Modifier.size(15.dp))
                 else if (t.legacy) Chip("Ancien chiffrement", fg = Palette.Muted, bg = Palette.SurfaceHigh)
-                else if (!t.verified) Chip("À vérifier", fg = Palette.Amber, bg = Color(0xFF2A2116))
+                else if (!t.verified) Chip("À vérifier", fg = Palette.Amber, bg = Palette.AmberBg)
                 if (t.ephemeralSeconds > 0) Chip(EphemeralChoice.of(t.ephemeralSeconds).short)
                 if (t.unread > 0) {
                     Box(

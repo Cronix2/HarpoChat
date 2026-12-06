@@ -132,12 +132,14 @@ class ChatRepository(
         const val KEY_DISPLAY_NAME = "display_name"
         const val KEY_IDENTITY_SEED = "identity_seed"
         const val KEY_DEFAULT_EPHEMERAL = "default_ephemeral_seconds"
+        /** Thème de l'espace privé ([app.calc.scientific.ui.theme.ThemeMode.key]). */
+        const val KEY_THEME = "theme"
     }
 }
 
 /** Durées éphémères proposées à l'utilisateur. */
 enum class EphemeralChoice(val seconds: Long, val label: String, val short: String) {
-    OFF(0, "Désactivés", "Off"),
+    OFF(0, "Désactivés", "Non"),
     ONE_HOUR(3_600, "1 heure", "1 h"),
     ONE_DAY(86_400, "24 heures", "24 h"),
     ONE_WEEK(604_800, "7 jours", "7 j");

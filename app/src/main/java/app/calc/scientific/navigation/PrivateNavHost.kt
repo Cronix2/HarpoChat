@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: MIT
 package app.calc.scientific.navigation
 
+import app.calc.scientific.ui.theme.Palette
+import androidx.core.view.WindowCompat
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
+import android.app.Activity
 import app.calc.scientific.settings.DecoyCodeScreen
 import app.calc.scientific.settings.IncidentsScreen
 import androidx.activity.compose.BackHandler
@@ -93,6 +99,21 @@ private object Routes {
  */
 @Composable
 fun PrivateNavHost(session: Session, appLock: AppLock) {
+    // Icônes des barres système lisibles sur le thème courant ; claires de nouveau à la fermeture.
+    val view = LocalView.current
+    val light = Palette.isLight
+    SideEffect {
+        (view.context as? Activity)?.window?.let { w ->
+            WindowCompat.getInsetsController(w, view).apply { isAppearanceLightStatusBars = light; isAppearanceLightNavigationBars = light }
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            (view.context as? Activity)?.window?.let { w ->
+                WindowCompat.getInsetsController(w, view).apply { isAppearanceLightStatusBars = false; isAppearanceLightNavigationBars = false }
+            }
+        }
+    }
     val nav = rememberNavController()
     val protection = remember { appLock.protectionLevel() }
     val context = LocalContext.current

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 package app.calc.scientific.ui
 
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.material3.rememberModalBottomSheetState
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -232,7 +234,7 @@ fun ChatScreen(
 
     NoKeyboardLearning {
         Column(Modifier.fillMaxSize().background(Palette.Ink).imePadding()) {
-            ChatHeader(title, verified, ephemeral, onEphemeralChange, onBack, subtitle, onTitleClick, ephemeralEditable, avatar)
+            CapFontScale { ChatHeader(title, verified, ephemeral, onEphemeralChange, onBack, subtitle, onTitleClick, ephemeralEditable, avatar) }
             banner?.invoke()
             LazyColumn(
                 state = listState,
@@ -398,12 +400,12 @@ private fun ChatHeader(
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                    Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                     if (verified) Icon(LineIcons.ShieldCheck, "Contact vérifié", tint = Palette.Mint, modifier = Modifier.size(15.dp))
                 }
                 Text(
                     subtitle ?: if (ephemeral == EphemeralChoice.OFF) "Messages conservés" else "Messages éphémères · ${ephemeral.short}",
-                    style = MaterialTheme.typography.labelSmall, color = Palette.Muted
+                    style = MaterialTheme.typography.labelSmall, color = Palette.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
             }
             Box {
@@ -504,7 +506,8 @@ private fun Bubble(
     Box(Modifier.fillMaxWidth(), contentAlignment = if (m.isMine) Alignment.CenterEnd else Alignment.CenterStart) {
         Column(
             Modifier
-                .widthIn(max = 290.dp)
+                // Plus large quand la police est grande : le texte ne s'empile pas mot par mot.
+                .widthIn(max = maxOf(290.dp, (LocalConfiguration.current.screenWidthDp * 0.8f).dp))
                 .clip(shape)
                 .then(if (onLongPress != null) Modifier.combinedClickable(onClick = {}, onLongClick = onLongPress, onLongClickLabel = "Actions sur le message") else Modifier)
                 .background(if (m.isMine) Palette.MintBubble else Palette.Surface, shape)
@@ -525,7 +528,7 @@ private fun Bubble(
                 FormattedText(m.text, textColor, mentionName, revealed, onReveal)
             }
             val metaColor = if (m.isMine) Palette.MintBubbleMeta else Palette.Faint
-            Row(
+            CapFontScale { Row(
                 Modifier.align(Alignment.End),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -534,10 +537,11 @@ private fun Bubble(
                     // Conversation privée (pas de mentions) : un message jamais remis est signalé.
                     meta(m, private = mentionName == null),
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize * 0.92f),
-                    color = metaColor
+                    color = metaColor,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
                 if (m.isMine) StatusTicks(m.status, metaColor)
-            }
+            } }
         }
     }
 }
