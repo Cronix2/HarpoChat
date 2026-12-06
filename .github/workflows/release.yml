@@ -97,6 +97,24 @@ jobs:
           sha256sum "$OUT" > "$OUT.sha256"
           echo "APK_OUT=$OUT" >> "$GITHUB_ENV"
 
+      - name: APK réduit aux téléphones 64 bits (arm64)
+        env:
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          set -o pipefail
+          ./gradlew :app:assembleRelease -Pabi=arm64 --stacktrace
+          APK=$(ls app/build/outputs/apk/release/*.apk | grep -v unsigned | head -n1 || true)
+          if [ -z "$APK" ]; then echo "::error::APK arm64 signé introuvable"; exit 1; fi
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n1)
+          "${BT}apksigner" verify "$APK" || { echo "::error::La signature de l'APK arm64 n'est pas valide"; exit 1; }
+          OUT="calculator-v${VERSION_NAME}-arm64.apk"
+          cp "$APK" "$OUT"
+          sha256sum "$OUT" > "$OUT.sha256"
+          ls -la calculator-v*.apk
+          echo "APK_ARM64=$OUT" >> "$GITHUB_ENV"
+
       - name: Garder l'APK (essai sans publication)
         if: github.event_name == 'workflow_dispatch' && !inputs.publish
         uses: actions/upload-artifact@v4
@@ -105,6 +123,8 @@ jobs:
           path: |
             ${{ env.APK_OUT }}
             ${{ env.APK_OUT }}.sha256
+            ${{ env.APK_ARM64 }}
+            ${{ env.APK_ARM64 }}.sha256
 
       - name: Publier la release
         if: github.event_name == 'push' || inputs.publish
@@ -115,8 +135,12 @@ jobs:
           name: Version ${{ env.VERSION_NAME }}
           generate_release_notes: true
           body: |
-            APK signé, prêt à installer. Vérifiez l'empreinte SHA-256 avant l'installation :
-            `sha256sum ${{ env.APK_OUT }}` doit afficher la valeur du fichier `.sha256`.
+            APK signés, prêts à installer :
+            - `${{ env.APK_OUT }}` : tous les téléphones ;
+            - `${{ env.APK_ARM64 }}` : téléphones 64 bits récents seulement, deux fois plus léger.
+            Vérifiez l'empreinte SHA-256 avant l'installation : `sha256sum <fichier>` doit afficher la valeur du fichier `.sha256`.
           files: |
             ${{ env.APK_OUT }}
             ${{ env.APK_OUT }}.sha256
+            ${{ env.APK_ARM64 }}
+            ${{ env.APK_ARM64 }}.sha256
