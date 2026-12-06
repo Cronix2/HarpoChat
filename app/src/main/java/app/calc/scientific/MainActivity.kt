@@ -25,10 +25,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.calc.scientific.calculator.CalculatorScreen
@@ -39,6 +38,7 @@ import app.calc.scientific.security.AttemptOutcome
 import app.calc.scientific.security.LockState
 import app.calc.scientific.setup.SetupScreen
 import app.calc.scientific.ui.CircleRevealShape
+import app.calc.scientific.ui.Haptics
 import app.calc.scientific.ui.SecureWindow
 import app.calc.scientific.ui.theme.AppTheme
 import kotlinx.coroutines.delay
@@ -80,7 +80,7 @@ private val RevealEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 @Composable
 private fun AppRoot(appLock: AppLock) {
     val state by appLock.state.collectAsStateWithLifecycle()
-    val haptics = LocalHapticFeedback.current
+    val context = LocalContext.current
     // Captures bloquées partout sauf sur la façade (une calculatrice qui interdit les captures intrigue).
     SecureWindow(enabled = state !is LockState.Locked)
 
@@ -92,7 +92,7 @@ private fun AppRoot(appLock: AppLock) {
     LaunchedEffect(state is LockState.Unlocked) {
         if (state is LockState.Unlocked) {
             reveal.snapTo(0f)
-            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            Haptics.open(context)
             reveal.animateTo(1f, tween(durationMillis = 450, easing = RevealEasing))
         }
     }
@@ -112,21 +112,21 @@ private fun AppRoot(appLock: AppLock) {
 @Composable
 private fun LockedCalculator(appLock: AppLock, onEqualsPositioned: (Offset) -> Unit) {
     val vm: CalculatorViewModel = viewModel()
-    val haptics = LocalHapticFeedback.current
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     CalculatorScreen(
         viewModel = vm,
         onEqualsPositioned = onEqualsPositioned,
         onLongEquals = { digits ->
+            // Vibration tout de suite : on sent que l'appui long a été pris, avant même le calcul.
+            Haptics.press(context)
             scope.launch {
                 when (appLock.attempt(digits)) {
                     AttemptOutcome.UNLOCKED -> vm.clearAll()
                     AttemptOutcome.WIPED -> {
                         // Confirmation discrète : écran remis à zéro + double vibration brève.
                         vm.clearAll()
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        delay(140)
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        Haptics.wiped(context)
                     }
                     AttemptOutcome.NO_MATCH -> Unit // comportement de calculatrice ordinaire
                 }

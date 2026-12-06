@@ -135,6 +135,10 @@ class AppLock(
         if (_state.value !is LockState.Locked) return@withLock AttemptOutcome.NO_MATCH
         // Rien qui ressemble à un PIN valide : on ne fait même pas le calcul.
         if (pin.length !in PinPolicy.MIN_LENGTH..PinPolicy.MAX_LENGTH) return@withLock AttemptOutcome.NO_MATCH
+        // Trop d'essais ratés : l'appui long est ignoré un moment (aucun calcul, aucun indice).
+        val guard = AttemptGuard.load(context)
+        val now = System.currentTimeMillis()
+        if (AttemptGuard.blocked(guard, now, AttemptGuard.enabled(context))) return@withLock AttemptOutcome.NO_MATCH
         when (val r = withContext(Dispatchers.Default) { vault.unlock(pin) }) {
             is Vault.UnlockResult.Secret -> {
                 val db = withContext(Dispatchers.IO) {
@@ -145,6 +149,7 @@ class AppLock(
                 )
                 ResultService.clearResult(context)
                 Inactivity.recordUnlock(context)
+                AttemptGuard.save(context, AttemptGuard.succeeded())
                 AttemptOutcome.UNLOCKED
             }
             Vault.UnlockResult.Duress -> {
@@ -154,7 +159,10 @@ class AppLock(
                 // et au prochain démarrage l'app, vierge, proposera une configuration.
                 AttemptOutcome.WIPED
             }
-            Vault.UnlockResult.NoMatch -> AttemptOutcome.NO_MATCH
+            Vault.UnlockResult.NoMatch -> {
+                AttemptGuard.save(context, AttemptGuard.failed(guard, now))
+                AttemptOutcome.NO_MATCH
+            }
         }
     }
 

@@ -59,6 +59,7 @@ import app.calc.scientific.data.DemoData
 import app.calc.scientific.bg.BackgroundPrefs
 import app.calc.scientific.messaging.ReadReceipts
 import app.calc.scientific.security.Inactivity
+import app.calc.scientific.security.AttemptGuard
 import app.calc.scientific.bg.ResultService
 import app.calc.scientific.data.EphemeralChoice
 import app.calc.scientific.security.AppLock
@@ -88,6 +89,7 @@ fun SettingsScreen(session: Session, appLock: AppLock, onBack: () -> Unit, onCha
     val ctx = LocalContext.current
     var inactivityDays by remember { mutableIntStateOf(Inactivity.days(ctx)) }
     var inactivityMenu by remember { mutableStateOf(false) }
+    var guardOn by remember { mutableStateOf(AttemptGuard.enabled(ctx)) }
     var background by remember { mutableStateOf(BackgroundPrefs.isEnabled(ctx)) }
     // Économie de batterie (mode Doze) : l'exclusion rend la réception app verrouillée plus fiable.
     val power = remember { ctx.getSystemService(PowerManager::class.java) }
@@ -165,6 +167,16 @@ fun SettingsScreen(session: Session, appLock: AppLock, onBack: () -> Unit, onCha
                     }
                 }
             }
+            Group("Essais ratés") {
+                SettingRow("Bloquer après 5 essais ratés", if (guardOn) "Activé" else "Désactivé", onClick = {
+                    guardOn = !guardOn
+                    AttemptGuard.setEnabled(ctx, guardOn)
+                })
+            }
+            Text(
+                "Après 5 codes faux, l'appui long sur « = » est ignoré 1 minute, puis 5, 15 et 60 minutes. La calculatrice continue de calculer ; le bon code remet le compteur à zéro.",
+                style = MaterialTheme.typography.bodySmall, color = Palette.Faint, modifier = Modifier.padding(horizontal = 4.dp)
+            )
             Text(
                 "Si l'espace privé n'est pas ouvert pendant ce délai, tout est effacé en silence, comme avec le code d'effacement. Le décompte repart à chaque ouverture.",
                 style = MaterialTheme.typography.bodySmall, color = Palette.Faint, modifier = Modifier.padding(horizontal = 4.dp)
