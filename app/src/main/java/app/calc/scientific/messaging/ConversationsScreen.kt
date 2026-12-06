@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 package app.calc.scientific.messaging
 
+import app.calc.scientific.ui.SpyBanner
 import app.calc.scientific.ui.art
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -103,6 +104,7 @@ fun ConversationsScreen(
             item(key = "header") {
                 Header(query, { query = it }, net, onLock, onOpenSettings, onNetwork = { showNetwork = true }, onMedia = onOpenMedia)
             }
+            item(key = "spy") { SpyBanner() }
             if (requests.isNotEmpty()) {
                 item(key = "requests") { Box(Modifier.animateItem(Motion.soft(), Motion.soft(IntOffset.VisibilityThreshold), Motion.soft())) { RequestsBanner(requests.size, onAddContact) } }
             }

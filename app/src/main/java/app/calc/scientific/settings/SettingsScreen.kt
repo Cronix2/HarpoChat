@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 package app.calc.scientific.settings
 
+import app.calc.scientific.security.SpyWatch
+import app.calc.scientific.ui.rememberSpyState
 import android.Manifest
 import android.provider.Settings
 import android.os.PowerManager
@@ -146,6 +148,14 @@ fun SettingsScreen(session: Session, appLock: AppLock, onBack: () -> Unit, onCha
                 Check("Captures et enregistrement d'écran bloqués", ok = true)
                 Check("Clavier sans apprentissage", ok = true)
                 Check("Aucune sauvegarde hors du téléphone", ok = true)
+                // Surveillance de l'écran : relue à chaque retour au premier plan.
+                val (spyServices, obscured) = rememberSpyState()
+                when (SpyWatch.level(spyServices.filter { !it.reader }, false)) {
+                    SpyWatch.Level.NONE -> if (spyServices.isEmpty()) Check("Aucun service ne lit l'écran", ok = true)
+                        else Check("Outil d'accessibilité actif : ${spyServices.joinToString { it.label }}", ok = false)
+                    else -> Check("Service pouvant lire l'écran : ${spyServices.filter { !it.reader }.joinToString { it.label }}", ok = false)
+                }
+                Check(if (obscured) "Une fenêtre s'est affichée par-dessus l'app" else "Aucune fenêtre par-dessus l'app", ok = !obscured)
             }
 
             Group("Codes") {

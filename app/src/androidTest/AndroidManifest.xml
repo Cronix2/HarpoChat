@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- APK de test seulement : un service d'accessibilité quelconque, pour vérifier l'alerte d'espionnage. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <service
+            android:name="app.calc.scientific.security.FakeSpyService"
+            android:exported="false"
+            android:label="Service de test"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/fake_spy_service" />
+        </service>
+    </application>
+</manifest>

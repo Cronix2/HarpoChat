@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 package app.calc.scientific
 
+import app.calc.scientific.security.SpyWatch
+import android.view.MotionEvent
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
@@ -49,6 +51,12 @@ import kotlinx.coroutines.launch
  * configuration → calculatrice (verrouillée) → espace privé (déverrouillé).
  */
 class MainActivity : ComponentActivity() {
+
+    /** Chaque appui passe par l'alerte d'espionnage (fenêtre d'une autre app par-dessus la nôtre). */
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        SpyWatch.onTouch(ev)
+        return super.dispatchTouchEvent(ev)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
