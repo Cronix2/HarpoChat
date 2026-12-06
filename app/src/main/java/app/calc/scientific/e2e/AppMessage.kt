@@ -14,6 +14,14 @@ sealed class AppMessage {
     /** Accusé de réception des messages [ids] : l'expéditeur les marque « remis ». */
     class Receipt(val ids: List<ByteArray>) : AppMessage()
 
+    /**
+     * Accusé de lecture, optionnel et réciproque : envoyé seulement si l'utilisateur l'a activé, et
+     * appliqué seulement s'il envoie lui-même les siens (note 2026-12-06-finitions-design.md).
+     */
+    class Read(val ids: List<ByteArray>) : AppMessage() {
+        companion object { const val MAX_IDS = 50 }
+    }
+
     // Contrôle des groupes (note 2026-11-29-groups-design.md), sur la session de contact avec l'administrateur.
 
     /** Invitation de l'administrateur à rejoindre le groupe [groupId]. */
@@ -170,6 +178,7 @@ sealed class AppMessage {
         private const val GROUP_FULL_MSG: Byte = 14
         private const val GROUP_TRANSFER_OFFER: Byte = 15
         private const val GROUP_TRANSFER_ANSWER: Byte = 16
+        private const val READ: Byte = 17
         private const val PHOTO_SIZE = 2 + 16 + 8 + 4 + 32 + 4 + 32 + 1 + 4 + 2 + 2
         private const val VOICE_SIZE = 2 + 16 + 8 + 4 + 32 + 4 + 32 + 1 + 4 + 4 + Voice.BARS
         private const val VIDEO_SIZE = 2 + 16 + 8 + 4 + 32 + 4 + 32 + 1 + 4 + 4 + 2 + 2
@@ -194,6 +203,11 @@ sealed class AppMessage {
                 require(body.size <= MAX_TEXT_BYTES) { "message trop long" }
                 ByteBuffer.allocate(TEXT_HEADER + body.size)
                     .put(VERSION).put(TEXT).put(m.id).putLong(m.sentAt).putInt(m.ttlSeconds.toInt()).put(body).array()
+            }
+            is Read -> {
+                require(m.ids.size in 1..Read.MAX_IDS && m.ids.all { it.size == ID_BYTES })
+                ByteBuffer.allocate(3 + m.ids.size * ID_BYTES).put(VERSION).put(READ).put(m.ids.size.toByte())
+                    .apply { m.ids.forEach { put(it) } }.array()
             }
             is Receipt -> {
                 val ids = m.ids.take(50)
@@ -286,6 +300,11 @@ sealed class AppMessage {
                 RECEIPT -> {
                     val n = buf.get().toInt() and 0xff
                     Receipt(List(n) { ByteArray(ID_BYTES).also { buf.get(it) } })
+                }
+                READ -> {
+                    val n = buf.get().toInt() and 0xff
+                    if (n !in 1..Read.MAX_IDS) return null
+                    Read(List(n) { ByteArray(ID_BYTES).also { buf.get(it) } })
                 }
                 GROUP_INVITE -> {
                     val gid = bytes(buf, GROUP_ID_BYTES)

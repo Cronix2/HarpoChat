@@ -100,6 +100,10 @@ interface MessageDao {
     @Query("UPDATE messages SET status = 3 WHERE threadId = :threadId AND sender != 'me' AND status < 3")
     suspend fun markThreadRead(threadId: String)
 
+    /** Messages reçus de mon contact, pas encore lus (pour les accusés de lecture). */
+    @Query("SELECT id FROM messages WHERE threadId = :threadId AND sender = 'peer' AND status < 3")
+    suspend fun unreadFromPeers(threadId: String): List<String>
+
     /** Messages éphémères arrivés à échéance (effacés pour de bon grâce à secure_delete). */
     @Query("DELETE FROM messages WHERE expiresAt IS NOT NULL AND expiresAt <= :now")
     suspend fun purgeExpired(now: Long): Int

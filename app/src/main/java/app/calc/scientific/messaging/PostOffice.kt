@@ -267,6 +267,17 @@ class PostOffice(
     suspend fun setGroupTtl(groupId: String, seconds: Long) = control { groups.setTtl(groupId, seconds) }
 
     /** Je quitte le groupe : mon départ signé part dans la boîte, puis le groupe n'est plus surveillé. */
+    /**
+     * Conversation affichée : ses messages reçus passent à « lu ». Pour un contact Olm, et si
+     * l'utilisateur l'a choisi, un accusé de lecture part (jamais dans un groupe).
+     */
+    suspend fun markRead(threadId: String) {
+        val contact = threads.thread(threadId)?.kind != THREAD_GROUP && pairing.peer(threadId)?.peerIdentity != null
+        if (!contact) return repo.markThreadRead(threadId)
+        val ids = ReadReceipts.markRead(db, threadId)
+        ids.chunked(AppMessage.Read.MAX_IDS).forEach { sendAppMessage(threadId, null, AppMessage.Read(it)) }
+    }
+
     /** Propose le rôle d'administrateur au membre [rank] (un de mes contacts). */
     suspend fun offerGroupTransfer(groupId: String, rank: Int) = control { groups.offerTransfer(groupId, rank) }
 
@@ -583,6 +594,7 @@ class PostOffice(
                 queue(peer.boxOut, seal(peer, AppMessage.Receipt(listOf(m.id))), null)
             }
             is AppMessage.Receipt -> m.ids.forEach { messages.raiseStatus(it.hex(), MessageStatus.DELIVERED.code) }
+            is AppMessage.Read -> ReadReceipts.apply(db, m.ids)
             else -> if (groups.isGroupControl(m)) {
                 dispatch(groups.onControl(peer.threadId, m))
                 publishTransfers()

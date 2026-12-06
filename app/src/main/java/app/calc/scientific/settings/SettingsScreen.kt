@@ -34,6 +34,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,6 +50,7 @@ import app.calc.scientific.BuildConfig
 import app.calc.scientific.data.ChatRepository
 import app.calc.scientific.data.DemoData
 import app.calc.scientific.bg.BackgroundPrefs
+import app.calc.scientific.messaging.ReadReceipts
 import app.calc.scientific.bg.ResultService
 import app.calc.scientific.data.EphemeralChoice
 import app.calc.scientific.security.AppLock
@@ -73,6 +75,8 @@ fun SettingsScreen(session: Session, appLock: AppLock, onBack: () -> Unit, onCha
     val defaultTtl by repo.settingFlow(ChatRepository.KEY_DEFAULT_EPHEMERAL).collectAsStateWithLifecycle(initialValue = null)
     var confirmWipe by remember { mutableStateOf(false) }
     var ttlMenu by remember { mutableStateOf(false) }
+    var readReceipts by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { readReceipts = ReadReceipts.enabled(session.db) }
     val ctx = LocalContext.current
     var background by remember { mutableStateOf(BackgroundPrefs.isEnabled(ctx)) }
     // La demande de permission s'affiche par-dessus l'app : pas de verrouillage pendant ce temps.
@@ -154,7 +158,16 @@ fun SettingsScreen(session: Session, appLock: AppLock, onBack: () -> Unit, onCha
                         }
                     }
                 }
+                SettingRow("Accusés de lecture", if (readReceipts) "Activés" else "Désactivés", onClick = {
+                    readReceipts = !readReceipts
+                    val on = readReceipts
+                    scope.launch(Dispatchers.IO) { ReadReceipts.setEnabled(session.db, on) }
+                })
             }
+            Text(
+                "Activés, vos contacts voient « lu » quand vous ouvrez leurs messages, et vous voyez le leur. Désactivés, ni l'un ni l'autre : personne ne sait quand vous lisez.",
+                style = MaterialTheme.typography.bodySmall, color = Palette.Faint, modifier = Modifier.padding(horizontal = 4.dp)
+            )
 
             if (BuildConfig.DEBUG) {
                 Group("Démonstration (build debug)") {

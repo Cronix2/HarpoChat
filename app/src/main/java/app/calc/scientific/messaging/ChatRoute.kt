@@ -117,7 +117,8 @@ fun ChatRoute(
     var renaming by remember { mutableStateOf(false) }
 
     // Tout message affiché est lu.
-    LaunchedEffect(threadId, messages.size) { repo.markThreadRead(threadId) }
+    // Accusés de lecture envoyés dans la portée de session (ils survivent à la sortie de l'écran).
+    LaunchedEffect(threadId, messages.size) { session.scope.launch { post.markRead(threadId) } }
 
     val isGroup = thread?.kind == THREAD_GROUP
     val count = members.count { !it.left }
