@@ -70,15 +70,17 @@ The name **HarpoChat** pays homage to **Harpocrates**, the Greco‑Roman god of 
 
 ## Features
 
-- **Credible façade** – complete scientific calculator (memory keys, trigonometry, powers, roots, factorial, scientific notation), generic calculator icon, neutral package id (`app.calc.scientific`). The only sensitive permissions, the camera and the microphone, are requested the first time you open the in-app camera or record a voice message, never at launch.
+- **Credible façade** – complete scientific calculator (memory keys, trigonometry, powers, roots, factorial, scientific notation), generic calculator icon, neutral package id (`app.calc.scientific`). The only sensitive permissions, the camera and the microphone, are requested the first time you open the in-app camera or record a voice message, never at launch. Background reception, when enabled, restarts after a phone reboot and can be exempted from battery optimisation from the settings.
 - **Hardware-bound encryption** – the database key (SQLCipher) is unwrapped only with `HMAC_Keystore(PBKDF2(code))`. No hash of the secret code is ever stored; every guess must go through the phone's secure hardware.
 - **Silent duress wipe** – crypto-shredding (Keystore key destroyed), database, preferences and caches deleted. Discreet confirmation: double vibration, display reset to `0`, no text.
 - **Automatic lock and screen protection** – the private space closes as soon as the app leaves the screen; screenshots, recording and Recents thumbnails are blocked; the keyboard does not learn.
 - **Consent-only contacts** – QR in person or an invite sent through another messenger, with a 6-digit check code. QR codes are read on the phone (ZXing, in-app camera): no Google service is involved. A new contact gets a generated name (« Loutre placide ») that you rename as you like: nobody chooses the name they appear under on your phone.
+- **Optional read receipts** – off by default and reciprocal: you only see « read » on your messages if you send your own.
+- **Wipe after inactivity** – optional (7, 30 or 90 days without opening the private space): everything is wiped silently, like the wipe code.
 - **In-person verification** – a contact added remotely stays « to verify » until you meet: both phones show the same 60-digit safety code, derived from the two identity keys. Scan the other phone's QR, or compare the digits by eye, to mark the contact verified.
 - **End-to-end encryption** – an Olm double ratchet per contact (vodozemac, in the shared Rust core), inside a fixed-size envelope. Contacts paired before Olm are archived (read-only, no traffic) until they are added again or deleted; the old fixed-key cipher is gone.
 - **Zero-knowledge mesh** – messages cross several volunteer nodes (Sphinx packets, Poisson cover traffic, loops), to mailboxes that keep nothing beyond 7 days. Delivery receipts, persistent outbox.
-- **Pseudonymous groups** – up to 30 members, one admin. Members see how many they are, not who: unknown members appear under a generated name, contacts under the name you gave them. Mentions are rendered with each phone's own names. One shared mailbox per group with Megolm, so a message is sent once whatever the size.
+- **Pseudonymous groups** – up to 30 members, one admin. Members see how many they are, not who: unknown members appear under a generated name, contacts under the name you gave them. Mentions are rendered with each phone's own names. One shared mailbox per group with Megolm, so a message is sent once whatever the size. The admin can hand the role over to a member who knows every other member (signed transfer in the group mailbox).
 - **Anonymised photos** – faces are detected on the phone (YuNet run by LiteRT, no network call) and masked by default; tap a face to keep it, paint over anything else with a finger. The mask is opaque noise burnt into a new image, and the photo is re-encoded without any metadata (no GPS, no device). Photos come from the gallery picker or the in-app camera, which captures in memory: nothing is written to the gallery or to storage. They travel as encrypted 32 KB chunks in a one-off mailbox, padded to a fixed size (256 KB or 1 MB); the key goes in the end-to-end encrypted message only once every chunk is confirmed on the mesh. The recipient downloads on demand; received photos live in the encrypted database and disappear with their message.
 - **Background reception** – optional disguised foreground service; messages wait in a sealed drop box until you unlock.
 - **Ephemeral messages** – per-conversation lifetime (1 h, 24 h, 7 days); expired messages are securely deleted.
@@ -180,7 +182,7 @@ The debug APK will be generated in `app/build/outputs/apk/debug/`.
 
 ## Project Roadmap
 
-Done: calculator façade and codes, consent-only contacts, Olm encryption, multi-hop mesh, background reception, pseudonymous groups (membership, Megolm messages, contact recognition, mentions), anonymised photos (face detection, masks, in-app camera, encrypted chunked transfer, to contacts and groups), transformed voice messages, anonymised videos, in-person contact verification, delete for everyone, screenshot report.
+Done: calculator façade and codes, consent-only contacts, Olm encryption, multi-hop mesh, background reception, pseudonymous groups (membership, Megolm messages, contact recognition, mentions), anonymised photos (face detection, masks, in-app camera, encrypted chunked transfer, to contacts and groups), transformed voice messages, anonymised videos, in-person contact verification, local QR scanning, read receipts, wipe after inactivity, admin transfer, header-only upload checks, delete for everyone, screenshot report.
 
 Next:
 

@@ -22,53 +22,39 @@
 - **Messages vocaux à voix transformée** (note `2026-12-05-voix-transformee-design.md`) : resynthèse sur le téléphone, hauteur remplacée, timbre lissé et normalisé, brut jamais écrit ni rejouable ; même transport que les photos.
 - **Vidéos anonymisées** (note `2026-12-05-video-anonymisee-design.md`) : 30 s, caméra de l'app ou galerie, visages masqués en deux passes, voix transformée, palier de 4 Mio.
 - **Photos anonymisées (P1 et P2)** : détection des visages sur le téléphone, masques d'office, pinceau, caméra intégrée et galerie, image réencodée sans métadonnées ; envoi par morceaux chiffrés dans une boîte éphémère, à un contact ou à un groupe, téléchargement à la demande.
+- **Finitions du 2026-12-06** (notes `2026-12-06-finitions-design.md` et `2026-12-06-transfert-admin-design.md`) :
+  - accusés de lecture en option, réciproques ;
+  - effacement après une longue inactivité (7, 30 ou 90 jours) ; l'effacement supprime désormais toutes les bases et préférences, et les traces de l'ancien scanner de Google sont retirées ;
+  - transfert du rôle d'administrateur, invité prévenu quand le groupe est plein, erreurs des actions de groupe affichées ;
+  - réception relancée au démarrage du téléphone, exclusion de l'économie de batterie, temps réel plus rapide après verrouillage, deux cas de message perdu corrigés ;
+  - vérification allégée des envois (serveur v0.5.0, E28) ;
+  - APK arm64 publié en plus, procédure de signature documentée (`docs/SIGNING.md`).
 
 ## À faire
 
-### 1. Médias anonymisés (le plus marquant pour le jury)
+Tout ce qui relève de l'app est fait. Restent des points qui dépendent d'autres personnes, d'un vrai téléphone, ou d'un choix futur.
 
-- **Photos, points restants** :
-  - aperçu de la caméra à vérifier sur un vrai téléphone (noir sur l'émulateur) ;
-  - APK limité à arm64 (environ 21 Mo au lieu de 42,6 Mo), à publier en plus si souhaité.
-- **Transport des pièces jointes** : fait (P2), décision du 2026-12-04 (« atténuer »).
-  - Morceaux de 32 Ko (paquets LARGE) déposés dans une boîte éphémère.
-  - Chiffrement par morceaux fourni par le noyau (`attachmentSeal` et `attachmentOpen`).
-  - Côté serveur, un seul ajout : E27, des réponses FETCH en LARGE.
-  - **Volume visible, atténué (décision du 2026-12-04)** : un observateur voit qu'un téléphone envoie un média, mais ni à qui ni quoi. Atténuation retenue :
-    - média bourré à un palier fixe (256 Ko, 1 Mo, 4 Mo) ;
-    - plafond de 4 Mo ;
-    - flux d'envoi séparé, seulement app ouverte ;
-    - téléchargement à la demande.
+### 1. Hors de l'app
 
-
-### 2. Suppression et captures
-
-Fait (note `2026-12-04-suppression-captures-design.md`) : suppression de ses propres messages chez tous, et signalement des tentatives de capture (Android 14+) et d'enregistrement (Android 15+).
-
-### 3. Contacts
-
-- **Accusés de lecture** (« lu ») : le statut existe, l'envoi non. C'est optionnel : un accusé de lecture renseigne aussi l'autre sur votre activité.
-
-### 4. Réseau et confidentialité
-
-- **Anonymat réel** : il faut des nœuds tenus par au moins deux opérateurs différents. Aujourd'hui, les 3 nœuds tournent sur le Pi d'une seule personne.
+- **Anonymat réel du réseau** : il faut des nœuds tenus par au moins deux opérateurs différents. Aujourd'hui, les 3 nœuds tournent sur le Pi d'une seule personne.
   - Le second nœud racine prévu (VPS) reste à installer.
   - Puis environ 5 nœuds bénévoles, par parrainage.
-- **Réception app verrouillée** :
-  - proposer l'exclusion de l'optimisation de batterie (mode Doze) ;
-  - relancer le service après un redémarrage du téléphone, ce qui demande la permission de démarrage automatique.
-- Juste après le verrouillage, le temps réel met quelques minutes à revenir (les abonnements repartent à 0,1 paquet/s).
+- **Serveur v0.5.1** (PR #21 côté serveur) : un changement de débit s'applique tout de suite. Elle complète le temps réel plus rapide après verrouillage.
 
-### 5. Groupes, points laissés de côté
+### 2. Essais sur de vrais téléphones
 
-- Une simple clé de session reçue déclenche la notification d'arrière-plan sans message à lire.
-- Un invité reste « En attente de l'administrateur » si le groupe s'est rempli entre-temps.
-- Il n'y a pas de transfert du rôle d'administrateur : il ne peut que dissoudre.
-- Une erreur pendant une action de groupe n'est pas affichée à l'écran.
-- **Diffusion** (un expéditeur, des destinataires qui ne se voient pas) : reportée.
+- Aperçu de la caméra des photos (noir sur l'émulateur), caméra vidéo de l'app, voix réelle dans un vocal.
+- Scan des QR pour l'ajout d'un contact et sa vérification.
+- Durée de traitement d'une vidéo (133 s pour 28 s sur l'émulateur).
 
-### 6. Qualité et livraison
+### 3. Limites connues, documentées
 
-- Faire tourner les tests sur appareil dans la CI : ils passent aujourd'hui à la main, sur l'émulateur.
-- La procédure de signature locale n'est pas documentée. Le fichier de notes du keystore est introuvable sur ce poste ; la CI, elle, signe avec ses secrets.
-- **Option à long terme** : effacement automatique après une longue inactivité.
+- Une simple clé de session de groupe reçue app verrouillée déclenche la notification « Nouveau résultat » sans message à lire : le service ne peut pas la distinguer sans déchiffrer.
+- Le transfert du rôle d'administrateur n'est possible que vers un membre qui connaît tous les autres.
+- Le volume d'un envoi de média reste visible sur le réseau, atténué par les paliers (décision du 2026-12-04).
+
+### 4. Reporté
+
+- **Diffusion** (un expéditeur, des destinataires qui ne se voient pas).
+- **Tests sur appareil dans la CI** : ils passent à la main sur l'émulateur (98 tests).
+- **Suppression d'un contact actuel** (seuls les anciens contacts d'avant Olm peuvent être supprimés).
