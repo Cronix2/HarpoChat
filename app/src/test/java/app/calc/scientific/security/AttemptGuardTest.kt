@@ -52,4 +52,19 @@ class AttemptGuardTest {
         repeat(20) { s = AttemptGuard.failed(s, t0) }
         assertFalse(AttemptGuard.blocked(s, t0, enabled = false))
     }
+
+    @Test fun le_code_d_effacement_passe_meme_pendant_un_blocage() {
+        assertEquals(AttemptGuard.Verdict.WIPE, AttemptGuard.verdict(blocked = true, AttemptGuard.Code.DURESS))
+        assertEquals(AttemptGuard.Verdict.WIPE, AttemptGuard.verdict(blocked = false, AttemptGuard.Code.DURESS))
+    }
+
+    @Test fun pendant_un_blocage_le_bon_code_n_ouvre_pas_et_rien_n_est_compte() {
+        assertEquals(AttemptGuard.Verdict.IGNORE, AttemptGuard.verdict(blocked = true, AttemptGuard.Code.SECRET))
+        assertEquals(AttemptGuard.Verdict.IGNORE, AttemptGuard.verdict(blocked = true, AttemptGuard.Code.NONE))
+    }
+
+    @Test fun hors_blocage_le_bon_code_ouvre_et_un_faux_compte() {
+        assertEquals(AttemptGuard.Verdict.OPEN, AttemptGuard.verdict(blocked = false, AttemptGuard.Code.SECRET))
+        assertEquals(AttemptGuard.Verdict.FAIL, AttemptGuard.verdict(blocked = false, AttemptGuard.Code.NONE))
+    }
 }

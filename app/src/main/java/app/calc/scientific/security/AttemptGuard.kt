@@ -29,6 +29,23 @@ object AttemptGuard {
         return State(n, if (wait > 0) now + wait else 0, now)
     }
 
+    /** Code reconnu par le coffre : le secret, celui d'effacement, ou aucun. */
+    enum class Code { SECRET, DURESS, NONE }
+
+    enum class Verdict { OPEN, WIPE, FAIL, IGNORE }
+
+    /**
+     * Suite à donner à un code vérifié. Le code d'effacement passe toujours, blocage ou non : sous la
+     * contrainte, après des essais faux tapés par un autre, il doit encore tout effacer. Pendant un
+     * blocage, le bon code n'ouvre pas et rien n'est compté (même durée, même absence de réaction).
+     */
+    fun verdict(blocked: Boolean, code: Code): Verdict = when {
+        code == Code.DURESS -> Verdict.WIPE
+        blocked -> Verdict.IGNORE
+        code == Code.SECRET -> Verdict.OPEN
+        else -> Verdict.FAIL
+    }
+
     fun succeeded() = State()
 
     // ------------------------------------------------------------ préférences
