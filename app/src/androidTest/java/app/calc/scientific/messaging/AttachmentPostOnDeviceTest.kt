@@ -46,12 +46,24 @@ class AttachmentPostOnDeviceTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /** Boîtes du mesh simulé : morceaux par boîte. [drop] perd au premier dépôt les index donnés. */
-    private class FakeMesh(var drop: Set<Int> = emptySet(), var tamper: Boolean = false, var dropForever: Boolean = false, var fetchFails: Boolean = false) : LargeTransport {
+    private class FakeMesh(
+        var drop: Set<Int> = emptySet(), var tamper: Boolean = false, var dropForever: Boolean = false, var fetchFails: Boolean = false,
+        /** Nœuds v0.5.0 : la vérification passe par les en-têtes (E28). */
+        var heads: Boolean = false
+    ) : LargeTransport {
         val boxes = HashMap<String, MutableList<ByteArray>>()
         var puts = 0
+        var fetches = 0
+        val putSizes = ArrayList<Int>()
         val slow = ArrayList<Boolean>()
+        override suspend fun presentChunks(box: ByteArray, epoch: Long): Set<Int>? {
+            if (!heads) return null
+            // Comme une réplique v0.5.0 : les 4 premiers octets de chaque morceau suffisent à son index.
+            return boxes[box.toList().toString() + epoch].orEmpty().map { attachmentChunkIndex(it.copyOf(4)).toInt() }.toSet()
+        }
         override suspend fun putLarge(box: ByteArray, epoch: Long, blobs: List<ByteArray>, slow: Boolean) {
             puts++
+            putSizes += blobs.size
             this.slow += slow
             val list = boxes.getOrPut(box.toList().toString() + epoch) { ArrayList() }
             for (b in blobs) {
@@ -61,6 +73,7 @@ class AttachmentPostOnDeviceTest {
             }
         }
         override suspend fun fetchLarge(box: ByteArray, epoch: Long, collector: ChunkCollector, onProgress: (Int) -> Unit): Boolean {
+            fetches++
             if (fetchFails) return false
             boxes[box.toList().toString() + epoch].orEmpty().forEachIndexed { n, b -> collector.add(b, ByteArray(16) { n.toByte() }); onProgress(collector.count) }
             return collector.complete
@@ -176,6 +189,26 @@ class AttachmentPostOnDeviceTest {
         assertArrayEquals(key, dbA.attachmentDao().get(id)!!.key)
         assertArrayEquals(key, (sent.single().second as AppMessage.Photo).key)
         assertEquals(putsBefore, mesh.puts)
+    }
+
+    @Test fun verification_par_les_en_tetes_sans_retelecharger() = runBlocking {
+        thread(dbA)
+        val mesh = FakeMesh(heads = true)
+        val (id, job) = post(dbA, mesh).send("fil", jpeg(300_000), photo(800, 600))
+        job.join()
+        assertEquals(ATT_SENT, dbA.attachmentDao().get(id)!!.state)
+        assertEquals(0, mesh.fetches)
+        assertEquals(1, sent.size)
+    }
+
+    @Test fun en_tetes_seuls_les_morceaux_manquants_sont_redeposes() = runBlocking {
+        thread(dbA)
+        val mesh = FakeMesh(heads = true, drop = setOf(2, 5))
+        val (id, job) = post(dbA, mesh).send("fil", jpeg(300_000), photo(800, 600))
+        job.join()
+        assertEquals(ATT_SENT, dbA.attachmentDao().get(id)!!.state)
+        assertEquals(listOf(2), mesh.putSizes.drop(1))
+        assertEquals(0, mesh.fetches)
     }
 
     @Test fun morceau_perdu_redepose() = runBlocking {

@@ -183,10 +183,17 @@ class AttachmentPost(
             if (!resumed) transport.putLarge(secret, epoch, chunks, slow)
             var complete = false
             for (attempt in 0..MAX_REPUTS) {
-                complete = transport.fetchLarge(secret, epoch, c) { progress(id, it, chunks.size) }
+                // Nœuds v0.5.0 : on ne relit que les en-têtes. Sinon, relève complète des morceaux.
+                val present = transport.presentChunks(secret, epoch)
+                val missing = if (present != null) {
+                    chunks.indices.filter { it !in present }.also { progress(id, chunks.size - it.size, chunks.size) }
+                } else {
+                    if (transport.fetchLarge(secret, epoch, c) { progress(id, it, chunks.size) }) emptyList() else c.missing()
+                }
+                complete = missing.isEmpty()
                 if (complete || attempt == MAX_REPUTS) break
-                Log.d(TAG, "morceaux manquants : ${c.missing()}")
-                transport.putLarge(secret, epoch, c.missing().map { chunks[it] }, slow)
+                Log.d(TAG, "morceaux manquants : $missing")
+                transport.putLarge(secret, epoch, missing.map { chunks[it] }, slow)
             }
             // Le message qui porte la clé ne part que si tous les morceaux sont sur le mesh.
             if (!complete) {

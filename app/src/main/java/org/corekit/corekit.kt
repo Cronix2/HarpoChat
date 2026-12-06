@@ -743,6 +743,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_corekit_checksum_func_build_fetch_after(
     ): Int
+    external fun uniffi_corekit_checksum_func_build_fetch_head(
+    ): Int
     external fun uniffi_corekit_checksum_func_build_forward(
     ): Int
     external fun uniffi_corekit_checksum_func_build_loop(
@@ -1018,6 +1020,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_corekit_fn_func_build_fetch_after(`keys`: Long,`max`: Short,`afterBlobId`: RustBuffer.ByValue,`surbs`: RustBuffer.ByValue,`nowUnixSecs`: Long,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
+    external fun uniffi_corekit_fn_func_build_fetch_head(`keys`: Long,`headLen`: Byte,`max`: Short,`afterBlobId`: RustBuffer.ByValue,`surbs`: RustBuffer.ByValue,`nowUnixSecs`: Long,uniffi_out_err: Pointer, 
+    ): RustBuffer.ByValue
     external fun uniffi_corekit_fn_func_build_forward(`message`: RustBuffer.ByValue,`route`: RustBuffer.ByValue,`destination`: RustBuffer.ByValue,`delaysMs`: RustBuffer.ByValue,`sizeClass`: RustBuffer.ByValue,uniffi_out_err: Pointer, 
     ): RustBuffer.ByValue
     external fun uniffi_corekit_fn_func_build_loop(uniffi_out_err: Pointer, 
@@ -1215,6 +1219,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_corekit_checksum_func_build_fetch_after() and 0xFFFF) != 24057) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_corekit_checksum_func_build_fetch_head() and 0xFFFF) != 834) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_corekit_checksum_func_build_forward() and 0xFFFF) != 48191) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1299,7 +1306,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_corekit_checksum_func_attachment_chunk_count() and 0xFFFF) != 59075) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_corekit_checksum_func_attachment_chunk_index() and 0xFFFF) != 48987) {
+    if ((lib.uniffi_corekit_checksum_func_attachment_chunk_index() and 0xFFFF) != 64297) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_corekit_checksum_func_attachment_open() and 0xFFFF) != 49209) {
@@ -4365,6 +4372,12 @@ data class AttachmentSizes (
     var `chunkPlaintext`: kotlin.UInt
     , 
     /**
+     * Header bytes at the start of every chunk (version, bucket, index):
+     * the `head_len` of a FETCH that only checks which chunks are held.
+     */
+    var `chunkHeader`: kotlin.UInt
+    , 
+    /**
      * Length of every chunk (one `Large` PUT blob).
      */
     var `chunkBlob`: kotlin.UInt
@@ -4398,11 +4411,13 @@ public object FfiConverterTypeAttachmentSizes: FfiConverterRustBuffer<Attachment
             FfiConverterUInt.read(buf),
             FfiConverterUInt.read(buf),
             FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
         )
     }
 
     override fun allocationSize(value: AttachmentSizes) = (
             FfiConverterUInt.allocationSize(value.`chunkPlaintext`) +
+            FfiConverterUInt.allocationSize(value.`chunkHeader`) +
             FfiConverterUInt.allocationSize(value.`chunkBlob`) +
             FfiConverterUInt.allocationSize(value.`largePutBlobMax`) +
             FfiConverterUInt.allocationSize(value.`smallPutBlobMax`)
@@ -4410,6 +4425,7 @@ public object FfiConverterTypeAttachmentSizes: FfiConverterRustBuffer<Attachment
 
     override fun write(value: AttachmentSizes, buf: ByteBuffer) {
             FfiConverterUInt.write(value.`chunkPlaintext`, buf)
+            FfiConverterUInt.write(value.`chunkHeader`, buf)
             FfiConverterUInt.write(value.`chunkBlob`, buf)
             FfiConverterUInt.write(value.`largePutBlobMax`, buf)
             FfiConverterUInt.write(value.`smallPutBlobMax`, buf)
@@ -6096,6 +6112,31 @@ public object FfiConverterSequenceSequenceTypeFfiNode: FfiConverterRustBuffer<Li
     
 
         /**
+         * Encoded FETCH envelope returning only the first `head_len` bytes of each
+         * blob (E28, 1 to 64): to check which blobs a mailbox holds without
+         * downloading them. With `head_len` = 4 on an attachment mailbox, each
+         * returned blob is a chunk header: `attachmentChunkIndex` reads its index.
+         * `after_blob_id` as in [`build_fetch_after`], or `None` from the oldest.
+         * The reply is an ordinary `FetchResponse`, up to 64 heads per reply.
+         */
+    @Throws(FfiException::class) fun `buildFetchHead`(`keys`: FfiMailboxKeys, `headLen`: kotlin.UByte, `max`: kotlin.UShort, `afterBlobId`: kotlin.ByteArray?, `surbs`: List<kotlin.ByteArray>, `nowUnixSecs`: kotlin.ULong): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCallWithError(FfiException) { _status ->
+    UniffiLib.uniffi_corekit_fn_func_build_fetch_head(
+    
+        
+        FfiConverterTypeFfiMailboxKeys.lower(`keys`),
+        FfiConverterUByte.lower(`headLen`),
+        FfiConverterUShort.lower(`max`),
+        FfiConverterOptionalByteArray.lower(`afterBlobId`),
+        FfiConverterSequenceByteArray.lower(`surbs`),
+        FfiConverterULong.lower(`nowUnixSecs`),_status)
+}
+    )
+    }
+    
+
+        /**
          * Build a forward Sphinx packet (route: gateway → mix(es) → mailbox).
          */
     @Throws(FfiException::class) fun `buildForward`(`message`: kotlin.ByteArray, `route`: List<FfiHop>, `destination`: kotlin.ByteArray, `delaysMs`: List<kotlin.ULong>, `sizeClass`: FfiSizeClass): kotlin.ByteArray {
@@ -6551,7 +6592,8 @@ public object FfiConverterSequenceSequenceTypeFfiNode: FfiConverterRustBuffer<Li
 
         /**
          * Index of a chunk, from its header (no key needed): to sort a download
-         * or follow its progress.
+         * or follow its progress. Takes a whole chunk or its first 4 bytes alone,
+         * as a FETCH built with `buildFetchHead(keys, 4, ...)` returns them (E28).
          */
     @Throws(FfiException::class) fun `attachmentChunkIndex`(`chunk`: kotlin.ByteArray): kotlin.UInt {
             return FfiConverterUInt.lift(

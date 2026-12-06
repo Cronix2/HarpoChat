@@ -12,6 +12,8 @@ import org.corekit.FfiSizeClass
 import org.corekit.buildAck
 import org.corekit.buildFetch
 import org.corekit.buildFetchAfter
+import org.corekit.buildFetchHead
+import org.corekit.attachmentSizes
 import org.corekit.buildForward
 import org.corekit.buildPut
 import org.corekit.buildSubscribe
@@ -61,7 +63,7 @@ internal class Mailboxes(
         val dev: Boolean get() = nodes.size < 3
     }
 
-    private enum class Kind { SUBSCRIBE, FETCH, PUT, ACK, PUT_LARGE, FETCH_LARGE }
+    private enum class Kind { SUBSCRIBE, FETCH, PUT, ACK, PUT_LARGE, FETCH_LARGE, FETCH_HEAD }
 
     private class Job(
         val kind: Kind,
@@ -137,6 +139,14 @@ internal class Mailboxes(
     /** Relève LARGE de [box] sur [replica], après le blob [after] s'il est donné. */
     fun fetchLarge(box: ByteArray, epoch: UInt, replica: ByteArray, after: ByteArray?, round: LargeRound) = synchronized(lock) {
         enqueue(Job(Kind.FETCH_LARGE, box, epoch, priority = 0, replica = replica, round = round, after = after))
+    }
+
+    /**
+     * Relève « en-têtes seulement » (E28) de la boîte [box] sur la réplique [replica] : chaque blob
+     * revient réduit à ses premiers octets (l'en-tête du morceau, avec son index). Paquet Small.
+     */
+    fun fetchHead(box: ByteArray, epoch: UInt, replica: ByteArray, after: ByteArray?, round: LargeRound) = synchronized(lock) {
+        enqueue(Job(Kind.FETCH_HEAD, box, epoch, priority = 0, replica = replica, round = round, after = after))
     }
 
     /** Prochain paquet LARGE à émettre, ou null. */
@@ -315,6 +325,12 @@ internal class Mailboxes(
                 val env = if (job.after != null) buildFetchAfter(k, max, job.after, surbs, now) else buildFetch(k, max, surbs, now)
                 forward(env, replica, c, FfiSizeClass.LARGE)
             }
+            Kind.FETCH_HEAD -> {
+                val round = job.round!!
+                val surbs = surbsFor(Kind.FETCH_HEAD, job, replica, c, round.surbs, round)
+                val max = (round.surbs * HEADS_PER_REPLY).toUShort()
+                forward(buildFetchHead(k, HEAD_LEN, max, job.after, surbs, now), replica, c)
+            }
             Kind.ACK -> forward(buildAck(k, job.ids, now), replica, c)
             Kind.FETCH -> {
                 val surbs = surbsFor(Kind.FETCH, job, replica, c, FETCH_SURBS)
@@ -374,6 +390,10 @@ internal class Mailboxes(
         const val TAG = "calc.box"
         const val MEAN_DELAY_MS = 100uL
         val FETCH_MAX: UShort = 16u
+        /** Octets gardés par blob dans une relève d'en-têtes : l'en-tête d'un morceau (4). */
+        val HEAD_LEN: UByte = attachmentSizes().chunkHeader.toUByte()
+        /** En-têtes au plus par réponse d'une réplique v0.5.0. */
+        const val HEADS_PER_REPLY = 64
         const val FETCH_SURBS = 3
         const val FETCH_SURB_TTL_MS = 120_000L
         /**

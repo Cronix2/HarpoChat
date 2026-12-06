@@ -10,6 +10,7 @@ import org.corekit.FfiRoute
 import org.corekit.FfiSizeClass
 import org.corekit.buildDrop
 import org.corekit.buildForward
+import org.corekit.attachmentChunkIndex
 import org.corekit.buildLoopPacket
 import org.corekit.coverRateBody
 import org.corekit.forwardRoute
@@ -275,6 +276,29 @@ class MeshClient(
     /** Débit du flux LARGE : réduit tant qu'un média de 4 Mio est en cours de dépôt. */
     private fun largeRateHz(): Double = CoverSchedule.largeRate(slowPuts.get())
 
+    override suspend fun presentChunks(box: ByteArray, epoch: Long): Set<Int>? {
+        boost(+1)
+        try {
+            val replicas = mailboxes.replicasOf(box, epoch.toUInt()).orEmpty()
+            if (replicas.isEmpty()) return null
+            val present = HashSet<Int>()
+            for (replica in replicas) {
+                var after: ByteArray? = null
+                do {
+                    val round = LargeRound(HEAD_SURBS) { head, _ -> runCatching { present += attachmentChunkIndex(head).toInt() } }
+                    mailboxes.fetchHead(box, epoch.toUInt(), replica, after, round)
+                    withTimeoutOrNull(HEAD_TIMEOUT_MS) { round.done.await() }
+                    // Aucune réponse : nœud antérieur à v0.5.0 (il ignore la requête). Repli sur la relève complète.
+                    if (!round.answered) return null
+                    after = round.cursor
+                } while (round.more && after != null)
+            }
+            return present
+        } finally {
+            boost(-1)
+        }
+    }
+
     override suspend fun fetchLarge(box: ByteArray, epoch: Long, collector: ChunkCollector, onProgress: (Int) -> Unit): Boolean {
         boost(+1)
         try {
@@ -434,6 +458,9 @@ class MeshClient(
         const val MAX_BACKOFF_MS = 60_000L
         /** Flux LARGE : paquets par seconde en moyenne (la passerelle en admet 50). */
         const val LARGE_RATE_HZ = CoverSchedule.LARGE_RATE_HZ
+        /** SURB d'une relève d'en-têtes : un média de 4 Mio (132 morceaux) revient en 3 réponses. */
+        const val HEAD_SURBS = 3
+        const val HEAD_TIMEOUT_MS = 20_000L
         /** Débit des médias de 4 Mio : les liens entre nœuds n'émettent que 10 trames/s pour tout le monde. */
         const val LARGE_SLOW_HZ = CoverSchedule.LARGE_SLOW_HZ
         /** Débit descendant demandé pendant une relève LARGE (plafond de la passerelle). */
