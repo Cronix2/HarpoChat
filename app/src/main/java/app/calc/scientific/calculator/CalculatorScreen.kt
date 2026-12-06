@@ -359,6 +359,8 @@ private fun RowScope.Key(
                 role = Role.Button,
                 onClickLabel = description ?: label,
                 onLongClick = onLongClick,
+                // L'appui long vibre par le vibreur (Haptics.press) : le retour du système l'interromprait.
+                hapticFeedbackEnabled = false,
                 onClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onClick()

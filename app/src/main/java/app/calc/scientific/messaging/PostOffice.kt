@@ -430,6 +430,17 @@ class PostOffice(
     /** Supprime un ancien contact de ce téléphone ; refuse un contact Olm. */
     suspend fun deleteLegacyContact(threadId: String): Boolean = LegacyContacts.delete(db, threadId)
 
+    /**
+     * Supprime le contact actuel [threadId] de ce téléphone. Renvoie le groupe qui l'empêche, ou
+     * null une fois fait. Les sessions Olm en mémoire sont oubliées (relues depuis la base au besoin).
+     */
+    suspend fun deleteContact(threadId: String): ContactRemoval.Blocker? = ratchets.use {
+        ContactRemoval.blocker(db, threadId)?.let { return@use it }
+        forget()
+        ContactRemoval.delete(db, threadId)
+        null
+    }
+
     /** Tentative de capture dans le fil [threadId] : ligne chez moi, signalement à mes interlocuteurs. */
     suspend fun reportCapture(threadId: String, kind: Int) {
         val m = AppMessage.Capture(AppMessage.newId(), System.currentTimeMillis(), kind)
@@ -539,17 +550,28 @@ class PostOffice(
 
     private suspend fun onPeerMessage(peer: PeerEntity, blob: ByteArray) {
         if (peer.peerIdentity == null) return // ancien contact : plus rien n'est reçu
-        val (type, body) = Envelope.open(peer.keyIn, blob) ?: return
+        // Enveloppe qui ne s'ouvre pas : modifiée en chemin, ou écrite par un autre que le contact.
+        val (type, body) = Envelope.open(peer.keyIn, blob) ?: return rejected(peer)
         val hash = Crypto.sha256(blob).hex()
         ratchets.use {
             db.withTransaction {
                 if (olm.seen(hash)) return@withTransaction
                 val plain = decrypt(peer, type, body)
                 olm.markSeen(SeenBlobEntity(hash, System.currentTimeMillis()))
-                val m = plain?.let(AppMessage::decode) ?: return@withTransaction
+                // Refusé par la session Olm : signalé. Un contenu illisible après déchiffrement ne l'est pas
+                // (ce peut être un type de message d'une version plus récente de l'app).
+                if (plain == null) return@withTransaction rejected(peer)
+                val m = AppMessage.decode(plain) ?: return@withTransaction
                 handle(peer, m)
             }
         }
+    }
+
+    /** Blob rejeté sur la boîte de [peer] : ligne système (au plus une par heure), à la durée de vie du fil. */
+    private suspend fun rejected(peer: PeerEntity) {
+        val now = System.currentTimeMillis()
+        val ttl = threads.ephemeralSeconds(peer.threadId) ?: 0L
+        Integrity.rejected(db, peer.threadId, now, if (ttl > 0) now + ttl * 1000 else null)
     }
 
     /**

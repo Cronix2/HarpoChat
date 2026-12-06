@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 package app.calc.scientific.ui
 
+import androidx.compose.material3.rememberModalBottomSheetState
+import app.calc.scientific.messaging.Integrity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -123,6 +125,7 @@ fun ChatScreen(
     /** Si non nul, la saisie est remplacée par ce texte. */
     inputNotice: String? = null,
     ephemeralEditable: Boolean = true,
+    avatar: AvatarArt? = null,
     /** Nom de l'auteur affiché au-dessus d'une bulle reçue (groupe), ou null. */
     authorOf: ((ChatMsg) -> String?)? = null,
     /** Membres mentionnables (groupe) : noms tels que je les vois, proposés après « @ ». */
@@ -165,13 +168,17 @@ fun ChatScreen(
     val draft = field.text
     var showAttach by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
+    // Premier affichage des messages : en place d'un coup (ni fondu en cascade, ni défilement depuis le haut).
+    // Ensuite, chaque nouveau message arrive en fondu et la liste glisse jusqu'à lui.
+    var settled by remember { mutableStateOf(false) }
     LaunchedEffect(messages.size) {
-        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.size)
+        if (messages.isEmpty()) return@LaunchedEffect
+        if (settled) listState.animateScrollToItem(messages.size) else { listState.scrollToItem(messages.size); settled = true }
     }
 
     NoKeyboardLearning {
         Column(Modifier.fillMaxSize().background(Palette.Ink).imePadding()) {
-            ChatHeader(title, verified, ephemeral, onEphemeralChange, onBack, subtitle, onTitleClick, ephemeralEditable)
+            ChatHeader(title, verified, ephemeral, onEphemeralChange, onBack, subtitle, onTitleClick, ephemeralEditable, avatar)
             banner?.invoke()
             LazyColumn(
                 state = listState,
@@ -182,9 +189,9 @@ fun ChatScreen(
                 if (showTrust) item(key = "trust") { TrustLine(verified, onVerify) }
                 items(messages, key = { it.id }) { m ->
                     // Une bulle arrive en fondu et pousse les autres avec un léger ressort.
-                    Box(Modifier.animateItem(Motion.soft(), Motion.soft(IntOffset.VisibilityThreshold), Motion.soft())) {
+                    Box(if (settled) Modifier.animateItem(Motion.soft(), Motion.soft(IntOffset.VisibilityThreshold), Motion.soft()) else Modifier) {
                         if (m.sender.startsWith(SYSTEM_PREFIX)) {
-                            SystemLine(systemText(m, title, authorOf))
+                            SystemLine(systemText(m, title, authorOf), alert = m.text == Integrity.REJECTED)
                         } else {
                             Bubble(
                                 m, if (m.isMine) null else authorOf?.invoke(m), mentionName, photoOf(m.id), loadPhoto,
@@ -260,7 +267,8 @@ private fun ChatHeader(
     onBack: () -> Unit,
     subtitle: String?,
     onTitleClick: (() -> Unit)?,
-    ephemeralEditable: Boolean
+    ephemeralEditable: Boolean,
+    avatar: AvatarArt?
 ) {
     var menu by remember { mutableStateOf(false) }
     Column {
@@ -270,7 +278,7 @@ private fun ChatHeader(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             IconAction(LineIcons.Back, "Retour", onBack)
-            Avatar(title, size = 40.dp, highlighted = verified)
+            Avatar(title, size = 40.dp, highlighted = verified, art = avatar)
             Column(
                 Modifier.weight(1f).then(
                     if (onTitleClick != null) Modifier.clickable(role = Role.Button, onClickLabel = "Voir la fiche", onClick = onTitleClick) else Modifier
@@ -401,7 +409,8 @@ private fun Bubble(
                 Text(withMentions(m.text, mentionName), style = MaterialTheme.typography.bodyMedium, color = textColor)
             }
             Text(
-                meta(m),
+                // Conversation privée (pas de mentions) : un message jamais remis est signalé.
+                meta(m, private = mentionName == null),
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize * 0.92f),
                 color = if (m.isMine) Palette.MintBubbleMeta else Palette.Faint,
                 modifier = Modifier.align(Alignment.End)
@@ -439,9 +448,9 @@ private fun MentionSuggestions(names: List<String>, onPick: (String) -> Unit) {
     }
 }
 
-private fun meta(m: ChatMsg): String {
+private fun meta(m: ChatMsg, private: Boolean): String {
     val parts = mutableListOf(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(m.time)))
-    if (m.isMine) parts += m.status.label
+    if (m.isMine) parts += (if (private) Integrity.deliveryNote(m.status.code, m.time, System.currentTimeMillis()) else null) ?: m.status.label
     m.expiresAt?.let { parts += "disparaît dans ${remaining(it - System.currentTimeMillis())}" }
     return parts.joinToString(" · ")
 }
@@ -514,7 +523,7 @@ private fun AttachSheet(
     onDismiss: () -> Unit, onCamera: (() -> Unit)?, onGallery: (() -> Unit)?, onVoice: (() -> Unit)?,
     onVideo: (() -> Unit)?, onVideoGallery: (() -> Unit)?
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Palette.Sheet) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Palette.Sheet) {
         Column(Modifier.navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Joindre", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = 8.dp))
             AttachRow(LineIcons.Camera, "Caméra", "Visages masqués avant l'envoi, rien n'est enregistré", onCamera)
@@ -552,6 +561,7 @@ private const val SYSTEM_PREFIX = "sys:"
 
 /** Texte d'une ligne système : « Capture d'écran signalée » chez moi, « Bob a tenté… » chez l'autre. */
 private fun systemText(m: ChatMsg, title: String, authorOf: ((ChatMsg) -> String?)?): String {
+    if (m.text == Integrity.REJECTED) return "Un message reçu a été rejeté : il avait été modifié en chemin ou ne venait pas de votre contact."
     val recording = m.text.endsWith("recording")
     val author = m.sender.removePrefix(SYSTEM_PREFIX)
     if (author == "me") return if (recording) "Enregistrement de l'écran signalé" else "Capture d'écran signalée"
@@ -560,14 +570,14 @@ private fun systemText(m: ChatMsg, title: String, authorOf: ((ChatMsg) -> String
 }
 
 @Composable
-private fun SystemLine(text: String) {
+private fun SystemLine(text: String, alert: Boolean = false) {
     Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
         Row(
             Modifier.background(Palette.Surface, RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Icon(LineIcons.Warning, null, tint = Palette.Muted, modifier = Modifier.size(14.dp))
-            Text(text, style = MaterialTheme.typography.labelMedium, color = Palette.Muted)
+            Icon(LineIcons.Warning, null, tint = if (alert) Palette.Amber else Palette.Muted, modifier = Modifier.size(14.dp))
+            Text(text, style = MaterialTheme.typography.labelMedium, color = if (alert) Palette.Amber else Palette.Muted, textAlign = TextAlign.Center)
         }
     }
 }
@@ -576,7 +586,7 @@ private fun SystemLine(text: String) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MessageActions(mine: Boolean, onDismiss: () -> Unit, onDeleteForEveryone: (() -> Unit)?, onDeleteForMe: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Palette.Sheet) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Palette.Sheet) {
         Column(Modifier.navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Message", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = 4.dp))
             if (onDeleteForEveryone != null) {

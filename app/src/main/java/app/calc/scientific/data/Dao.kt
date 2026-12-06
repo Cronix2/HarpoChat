@@ -16,6 +16,7 @@ interface ThreadDao {
         SELECT t.id, t.title, t.createdAt, t.verified, t.ephemeralSeconds, t.kind,
             (SELECT COUNT(*) FROM group_members g WHERE g.groupId = t.id AND g.`left` = 0) AS memberCount,
             EXISTS(SELECT 1 FROM peers p WHERE p.threadId = t.id AND p.peerIdentity IS NULL) AS legacy,
+            (SELECT p.peerIdentity FROM peers p WHERE p.threadId = t.id) AS peerIdentity,
             (SELECT m.body   FROM messages m WHERE m.threadId = t.id ORDER BY m.time DESC LIMIT 1) AS lastBody,
             (SELECT m.time   FROM messages m WHERE m.threadId = t.id ORDER BY m.time DESC LIMIT 1) AS lastTime,
             (SELECT m.sender FROM messages m WHERE m.threadId = t.id ORDER BY m.time DESC LIMIT 1) AS lastSender,
@@ -67,6 +68,10 @@ interface ThreadDao {
 
 @Dao
 interface MessageDao {
+    /** Date du dernier message de [sender] dans le fil (lignes système de rejet). */
+    @Query("SELECT MAX(time) FROM messages WHERE threadId = :threadId AND sender = :sender")
+    suspend fun lastTimeFrom(threadId: String, sender: String): Long?
+
     @Query("SELECT * FROM messages WHERE threadId = :threadId ORDER BY time ASC")
     fun messagesFlow(threadId: String): Flow<List<MessageEntity>>
 
@@ -227,6 +232,20 @@ interface AttachmentDao {
 
     @Query("SELECT messageId, state, bucket, length, width, height, kind, durationMs, waveform FROM attachments WHERE threadId = :threadId")
     suspend fun metaForThread(threadId: String): List<AttachmentMeta>
+
+    /** Médias d'une conversation (galerie), du plus récent au plus ancien. */
+    @Query(
+        "SELECT a.messageId, a.threadId, a.kind, a.state, a.width, a.height, a.length, a.durationMs, m.time, m.sender = 'me' AS mine " +
+            "FROM attachments a JOIN messages m ON m.id = a.messageId WHERE a.threadId = :threadId ORDER BY m.time DESC"
+    )
+    fun mediaFlow(threadId: String): Flow<List<MediaItem>>
+
+    /** Médias de toutes les conversations (onglet global). */
+    @Query(
+        "SELECT a.messageId, a.threadId, a.kind, a.state, a.width, a.height, a.length, a.durationMs, m.time, m.sender = 'me' AS mine " +
+            "FROM attachments a JOIN messages m ON m.id = a.messageId ORDER BY m.time DESC"
+    )
+    fun allMediaFlow(): Flow<List<MediaItem>>
 
     @Query("SELECT messageId, state, bucket, length, width, height, kind, durationMs, waveform FROM attachments WHERE state = :state")
     suspend fun inState(state: Int): List<AttachmentMeta>

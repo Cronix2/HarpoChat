@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 package app.calc.scientific.messaging
 
+import app.calc.scientific.ui.AvatarArt
+import app.calc.scientific.ui.art
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -67,6 +69,7 @@ private enum class Outcome { MATCHED, MISMATCH, NOT_A_CODE }
 fun VerifyContactScreen(session: Session, appLock: AppLock, threadId: String, onBack: () -> Unit) {
     val repo = session.repo
     val thread by remember(threadId) { repo.thread(threadId) }.collectAsStateWithLifecycle(initialValue = null)
+    val summaries by remember { repo.summaries() }.collectAsStateWithLifecycle(initialValue = emptyList())
     var state by remember { mutableStateOf<CodeState>(CodeState.Loading) }
     var outcome by remember { mutableStateOf<Outcome?>(null) }
     var confirming by remember { mutableStateOf(false) }
@@ -91,7 +94,7 @@ fun VerifyContactScreen(session: Session, appLock: AppLock, threadId: String, on
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            Identity(name, verified)
+            Identity(name, verified, summaries.firstOrNull { it.id == threadId }?.art())
             when (val s = state) {
                 CodeState.Loading -> Unit
                 CodeState.Legacy -> Notice("Ce contact a été ajouté avec l'ancien chiffrement : il n'a pas de code de sécurité. Refaites l'ajout pour pouvoir le vérifier.")
@@ -145,9 +148,9 @@ fun VerifyContactScreen(session: Session, appLock: AppLock, threadId: String, on
 }
 
 @Composable
-private fun Identity(name: String, verified: Boolean) {
+private fun Identity(name: String, verified: Boolean, art: AvatarArt?) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Avatar(name, size = 64.dp, highlighted = verified)
+        Avatar(name, size = 64.dp, highlighted = verified, art = art)
         Text(name, style = MaterialTheme.typography.titleLarge)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Icon(if (verified) LineIcons.ShieldCheck else LineIcons.Warning, null, tint = if (verified) Palette.Mint else Palette.Amber, modifier = Modifier.size(15.dp))

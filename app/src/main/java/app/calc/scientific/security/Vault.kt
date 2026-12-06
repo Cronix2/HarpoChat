@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 package app.calc.scientific.security
 
+import java.util.concurrent.FutureTask
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
@@ -59,9 +60,12 @@ class Vault(
 
     fun unlock(pin: String): UnlockResult {
         if (!isConfigured()) return UnlockResult.NoMatch
-        // Les deux calculs sont faits quoi qu'il arrive (temps constant vis-à-vis du résultat).
-        val duress = verifyDuress(pin)
+        // Les deux calculs sont faits quoi qu'il arrive (temps constant vis-à-vis du résultat), en
+        // parallèle sur deux cœurs : le déverrouillage prend le temps d'un seul.
+        val duressTask = FutureTask { verifyDuress(pin) }
+        Thread(duressTask, "vault-check").start()
         val dbKey = unwrap(pin)
+        val duress = duressTask.get()
         return when {
             dbKey != null -> UnlockResult.Secret(dbKey)
             duress -> UnlockResult.Duress

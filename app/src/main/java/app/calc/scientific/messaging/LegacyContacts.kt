@@ -16,13 +16,7 @@ object LegacyContacts {
      */
     suspend fun delete(db: AppDatabase, threadId: String): Boolean = db.withTransaction {
         val peer = db.pairingDao().peer(threadId)?.takeIf { it.peerIdentity == null } ?: return@withTransaction false
-        db.outboxDao().deleteForBox(peer.boxOut)
-        db.messageDao().deleteThread(threadId)
-        db.attachmentDao().purgeOrphans()
-        db.groupDao().deleteInvitesWith(threadId)
-        db.groupDao().forgetContact(threadId)
-        db.pairingDao().deletePeer(threadId)
-        db.threadDao().delete(threadId)
+        ContactRemoval.purge(db, threadId, peer.boxOut)
         true
     }
 }

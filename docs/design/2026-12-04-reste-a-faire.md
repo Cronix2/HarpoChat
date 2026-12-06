@@ -30,6 +30,15 @@
   - vérification allégée des envois (serveur v0.5.0, E28) ;
   - APK arm64 publié en plus, procédure de signature documentée (`docs/SIGNING.md`).
 
+- **Confort et sécurité du 2026-12-06** (note `2026-12-06-confort-securite-design.md`) :
+  - déverrouillage en une seconde environ, vibration nette, blocage progressif après 5 codes faux ;
+  - galerie des médias par conversation et globale ;
+  - images de contact tirées de l'animal du nom généré (game-icons.net, CC BY 3.0) ;
+  - messages rejetés et messages jamais remis signalés ;
+  - alerte quand un service peut lire l'écran ou qu'une fenêtre le recouvre ;
+  - suppression d'un contact actuel ;
+  - chargements sans saut.
+
 ## À faire
 
 Tout ce qui relève de l'app est fait. Restent des points qui dépendent d'autres personnes, d'un vrai téléphone, ou d'un choix futur.
@@ -40,6 +49,7 @@ Tout ce qui relève de l'app est fait. Restent des points qui dépendent d'autre
   - Le second nœud racine prévu (VPS) reste à installer.
   - Puis environ 5 nœuds bénévoles, par parrainage.
 - **Serveur v0.5.1** (PR #21 côté serveur) : un changement de débit s'applique tout de suite. Elle complète le temps réel plus rapide après verrouillage.
+- **Débit plancher en arrière-plan** : gardé à 0,1 paquet/s (décision du porteur du projet, 2026-12-06).
 
 ### 2. Essais sur de vrais téléphones
 
@@ -56,5 +66,5 @@ Tout ce qui relève de l'app est fait. Restent des points qui dépendent d'autre
 ### 4. Reporté
 
 - **Diffusion** (un expéditeur, des destinataires qui ne se voient pas).
-- **Tests sur appareil dans la CI** : ils passent à la main sur l'émulateur (98 tests).
-- **Suppression d'un contact actuel** (seuls les anciens contacts d'avant Olm peuvent être supprimés).
+- **Tests sur appareil dans la CI** : ils passent à la main sur l'émulateur (109 tests).
+- **Code leurre** : conçu, en attente de l'accord du porteur du projet sur ses détails de sécurité.

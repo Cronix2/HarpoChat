@@ -135,8 +135,20 @@ class AppLock(
         if (_state.value !is LockState.Locked) return@withLock AttemptOutcome.NO_MATCH
         // Rien qui ressemble à un PIN valide : on ne fait même pas le calcul.
         if (pin.length !in PinPolicy.MIN_LENGTH..PinPolicy.MAX_LENGTH) return@withLock AttemptOutcome.NO_MATCH
-        when (val r = withContext(Dispatchers.Default) { vault.unlock(pin) }) {
-            is Vault.UnlockResult.Secret -> {
+        // Trop d'essais ratés : le code est vérifié comme d'habitude (même durée), mais seul le code
+        // d'effacement agit ; le bon code n'ouvre pas, et rien ne le laisse deviner.
+        val guard = AttemptGuard.load(context)
+        val now = System.currentTimeMillis()
+        val blocked = AttemptGuard.blocked(guard, now, AttemptGuard.enabled(context))
+        val r = withContext(Dispatchers.Default) { vault.unlock(pin) }
+        val code = when (r) {
+            is Vault.UnlockResult.Secret -> AttemptGuard.Code.SECRET
+            Vault.UnlockResult.Duress -> AttemptGuard.Code.DURESS
+            Vault.UnlockResult.NoMatch -> AttemptGuard.Code.NONE
+        }
+        when (AttemptGuard.verdict(blocked, code)) {
+            AttemptGuard.Verdict.OPEN -> {
+                r as Vault.UnlockResult.Secret
                 val db = withContext(Dispatchers.IO) {
                     AppDatabase.open(context, r.dbKey).also { it.openHelper.writableDatabase }
                 }
@@ -145,16 +157,25 @@ class AppLock(
                 )
                 ResultService.clearResult(context)
                 Inactivity.recordUnlock(context)
+                AttemptGuard.save(context, AttemptGuard.succeeded())
                 AttemptOutcome.UNLOCKED
             }
-            Vault.UnlockResult.Duress -> {
+            AttemptGuard.Verdict.WIPE -> {
                 withContext(Dispatchers.IO) { wipeEverything() }
                 // On reste sur la calculatrice (état Locked) : l'effacement est silencieux.
                 // Le coffre n'étant plus configuré, tout nouvel essai échoue comme un PIN faux,
                 // et au prochain démarrage l'app, vierge, proposera une configuration.
                 AttemptOutcome.WIPED
             }
-            Vault.UnlockResult.NoMatch -> AttemptOutcome.NO_MATCH
+            AttemptGuard.Verdict.FAIL -> {
+                AttemptGuard.save(context, AttemptGuard.failed(guard, now))
+                AttemptOutcome.NO_MATCH
+            }
+            AttemptGuard.Verdict.IGNORE -> {
+                // Clé de base éventuellement déchiffrée : effacée de la mémoire, rien n'est ouvert.
+                (r as? Vault.UnlockResult.Secret)?.dbKey?.fill(0)
+                AttemptOutcome.NO_MATCH
+            }
         }
     }
 

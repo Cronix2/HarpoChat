@@ -1,6 +1,15 @@
 // SPDX-License-Identifier: MIT
 package app.calc.scientific.messaging
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.AnimatedContent
+import app.calc.scientific.ui.art
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.heightIn
@@ -83,7 +92,8 @@ fun ChatRoute(
     onAddContact: () -> Unit = {},
     onVideo: () -> Unit = {},
     onVideoGallery: () -> Unit = {},
-    onOpenVideo: (String) -> Unit = {}
+    onOpenVideo: (String) -> Unit = {},
+    onOpenMedia: () -> Unit = {}
 ) {
     val repo = session.repo
     val post = session.post
@@ -237,6 +247,7 @@ fun ChatRoute(
         ephemeralEditable = !isGroup || (group?.isAdmin == true && group?.state == GROUP_ACTIVE),
         mentionNames = mentionable.map { it.second },
         mentionName = if (isGroup) ({ r -> names[r] }) else null,
+        avatar = summaries.firstOrNull { it.id == threadId }?.art(),
         authorOf = if (isGroup) ({ m -> m.sender.removePrefix(GroupMail.SENDER_RANK).toIntOrNull()?.let { names[it] } ?: "Membre" }) else null
     )
     if (renaming) {
@@ -244,7 +255,14 @@ fun ChatRoute(
             ContactSheet(
                 t.title, t.verified,
                 onDismiss = { renaming = false },
-                onVerify = if (legacy) null else ({ renaming = false; onVerify() })
+                onVerify = if (legacy) null else ({ renaming = false; onVerify() }),
+                mediaCount = photoRows.size,
+                onMedia = { renaming = false; onOpenMedia() },
+                // Dans la portée de session : la suppression survit à la fermeture de la fiche.
+                onDelete = if (legacy) null else ({
+                    val job = session.scope.async { post.deleteContact(threadId) }
+                    job.await().also { if (it == null) { renaming = false; onBack() } }
+                })
             ) { n ->
                 renaming = false
                 session.scope.launch { repo.renameThread(threadId, n) }
@@ -259,11 +277,23 @@ fun ChatRoute(
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ContactSheet(current: String, verified: Boolean, onDismiss: () -> Unit, onVerify: (() -> Unit)?, onRename: (String) -> Unit) {
+private fun ContactSheet(
+    current: String,
+    verified: Boolean,
+    onDismiss: () -> Unit,
+    onVerify: (() -> Unit)?,
+    mediaCount: Int,
+    onMedia: () -> Unit,
+    onDelete: (suspend () -> ContactRemoval.Blocker?)?,
+    onRename: (String) -> Unit
+) {
     var draft by remember { mutableStateOf(current) }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Palette.Sheet) {
+    var confirmDelete by remember { mutableStateOf(false) }
+    var blocked by remember { mutableStateOf<ContactRemoval.Blocker?>(null) }
+    val ui = rememberCoroutineScope()
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Palette.Sheet) {
         Column(
-            Modifier.navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
+            Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text("Renommer le contact", style = MaterialTheme.typography.titleLarge)
@@ -287,6 +317,33 @@ private fun ContactSheet(current: String, verified: Boolean, onDismiss: () -> Un
             )
             PrimaryButton("Renommer", { onRename(draft.trim()) }, Modifier.fillMaxWidth(), enabled = draft.isNotBlank() && draft.trim() != current)
             if (onVerify != null) SecondaryButton(if (verified) "Code de sécurité" else "Vérifier le contact", onVerify, Modifier.fillMaxWidth(), icon = LineIcons.ShieldCheck)
+            SecondaryButton(if (mediaCount > 0) "Photos, vidéos et vocaux · $mediaCount" else "Photos, vidéos et vocaux", onMedia, Modifier.fillMaxWidth(), icon = LineIcons.Image)
+            if (onDelete != null) {
+                AnimatedContent(targetState = blocked to confirmDelete, transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) }, label = "suppression") { (b, confirming) ->
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        when {
+                            b != null -> Text(
+                                if (b.contactIsAdmin) "Ce contact administre le groupe « ${b.groupTitle} » : c'est par lui que vous en recevez les clés. Quittez d'abord le groupe."
+                                else "Ce contact est membre du groupe « ${b.groupTitle} », que vous administrez : c'est par vous qu'il en reçoit les clés. Retirez-le d'abord du groupe.",
+                                style = MaterialTheme.typography.bodySmall, color = Palette.Amber
+                            )
+                            !confirming -> SecondaryButton("Supprimer le contact", { confirmDelete = true }, Modifier.fillMaxWidth(), danger = true, icon = LineIcons.Trash)
+                            else -> {
+                                Text(
+                                    "La conversation, ses photos, vidéos et vocaux, et vos clés avec ce contact seront effacés de ce téléphone. Il n'en saura rien, mais ses messages ne vous parviendront plus : pour vous écrire à nouveau, il faudra refaire l'ajout.",
+                                    style = MaterialTheme.typography.bodySmall, color = Palette.Muted
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    SecondaryButton("Annuler", { confirmDelete = false }, Modifier.weight(1f))
+                                    SecondaryButton("Supprimer", {
+                                        ui.launch { blocked = onDelete(); confirmDelete = false }
+                                    }, Modifier.weight(1f), danger = true)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

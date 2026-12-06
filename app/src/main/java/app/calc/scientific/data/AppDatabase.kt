@@ -7,6 +7,7 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import net.zetetic.database.sqlcipher.SQLiteDatabase
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 
 @Database(
@@ -118,14 +119,17 @@ abstract class AppDatabase : RoomDatabase() {
         /**
          * Ouvre la base chiffrée avec [key] (32 octets issus du coffre).
          * Appelé uniquement au déverrouillage ; la base est fermée au verrouillage.
+         *
+         * La clé est passée **brute** à SQLCipher (`x'…'`) : elle est déjà aléatoire (256 bits), un
+         * second étirement (PBKDF2, 256 000 itérations) ne ferait que ralentir chaque ouverture.
+         * Une base créée avant ce choix est convertie une fois (`rekey`), sans rien perdre.
          */
-        fun open(ctx: Context, key: ByteArray): AppDatabase {
-            if (!nativeLoaded) {
-                System.loadLibrary("sqlcipher")
-                nativeLoaded = true
-            }
-            return Room.databaseBuilder(ctx.applicationContext, AppDatabase::class.java, FILE_NAME)
-                .openHelperFactory(SupportOpenHelperFactory(key))
+        fun open(ctx: Context, key: ByteArray, name: String = FILE_NAME): AppDatabase {
+            loadNative()
+            val raw = rawKey(key)
+            if (ctx.getDatabasePath(name).exists() && !opensWithRawKey(ctx, key, name)) migrateToRawKey(ctx, key, raw, name)
+            return Room.databaseBuilder(ctx.applicationContext, AppDatabase::class.java, name)
+                .openHelperFactory(SupportOpenHelperFactory(raw))
                 .addCallback(object : Callback() {
                     override fun onOpen(db: SupportSQLiteDatabase) {
                         // Les lignes supprimées sont écrasées par des zéros, pas juste « libérées ».
@@ -135,6 +139,53 @@ abstract class AppDatabase : RoomDatabase() {
                 .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
                 .fallbackToDestructiveMigration(dropAllTables = true)
                 .build()
+        }
+
+        private fun loadNative() {
+            if (!nativeLoaded) {
+                System.loadLibrary("sqlcipher")
+                nativeLoaded = true
+            }
+        }
+
+        /**
+         * Clé au format brut de SQLCipher : `x'<64 chiffres hexadécimaux>'`, construite octet par octet
+         * (une chaîne Java ne s'efface pas de la mémoire).
+         */
+        private const val QUOTE = 0x27.toByte() // apostrophe
+
+        private fun rawKey(key: ByteArray): ByteArray {
+            val hex = "0123456789abcdef".toByteArray(Charsets.US_ASCII)
+            val out = ByteArray(3 + key.size * 2)
+            out[0] = 'x'.code.toByte(); out[1] = QUOTE; out[out.size - 1] = QUOTE
+            key.forEachIndexed { i, b ->
+                out[2 + 2 * i] = hex[(b.toInt() shr 4) and 0xf]
+                out[3 + 2 * i] = hex[b.toInt() and 0xf]
+            }
+            return out
+        }
+
+        /** La base [name] s'ouvre-t-elle avec la clé brute (sans étirement) ? */
+        fun opensWithRawKey(ctx: Context, key: ByteArray, name: String = FILE_NAME): Boolean {
+            loadNative()
+            return runCatching {
+                val db = SQLiteDatabase.openDatabase(ctx.getDatabasePath(name).path, rawKey(key), null, SQLiteDatabase.OPEN_READONLY, null, null)
+                try {
+                    db.rawQuery("SELECT count(*) FROM sqlite_master", arrayOf<String>()).use { it.moveToFirst() }
+                } finally {
+                    db.close()
+                }
+            }.getOrDefault(false)
+        }
+
+        /** Conversion unique d'une base chiffrée par phrase de passe étirée vers la clé brute. */
+        private fun migrateToRawKey(ctx: Context, key: ByteArray, raw: ByteArray, name: String) {
+            val db = SQLiteDatabase.openDatabase(ctx.getDatabasePath(name).path, key, null, SQLiteDatabase.OPEN_READWRITE, null, null)
+            try {
+                db.changePassword(raw)
+            } finally {
+                db.close()
+            }
         }
     }
 }

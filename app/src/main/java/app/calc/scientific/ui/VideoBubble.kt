@@ -97,7 +97,7 @@ internal fun VideoContent(id: String, video: VideoUi, isMine: Boolean, load: sus
 }
 
 /** Première image, réduite pour la bulle ; les octets lus sont effacés aussitôt. */
-private fun firstFrame(mp4: ByteArray): Bitmap? {
+internal fun firstFrame(mp4: ByteArray): Bitmap? {
     val r = MediaMetadataRetriever()
     return try {
         r.setDataSource(MemorySource(mp4))

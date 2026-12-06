@@ -1,6 +1,15 @@
 // SPDX-License-Identifier: MIT
 package app.calc.scientific.messaging
 
+import androidx.compose.ui.draw.alpha
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.rememberInfiniteTransition
+import app.calc.scientific.ui.SpyBanner
+import app.calc.scientific.ui.art
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -75,9 +84,12 @@ fun ConversationsScreen(
     onAddContact: () -> Unit,
     onNewGroup: () -> Unit,
     onOpenSettings: () -> Unit,
-    onLock: () -> Unit
+    onLock: () -> Unit,
+    onOpenMedia: () -> Unit = {}
 ) {
-    val threads by session.repo.summaries().collectAsStateWithLifecycle(initialValue = emptyList())
+    // Nul tant que la base n'a pas répondu : ni « aucune conversation » ni apparition en cascade à l'ouverture.
+    val loaded by session.repo.summaries().collectAsStateWithLifecycle(initialValue = null)
+    val threads = loaded.orEmpty()
     var query by rememberSaveable { mutableStateOf("") }
     var showNetwork by remember { mutableStateOf(false) }
     val net by session.mesh.status.collectAsStateWithLifecycle()
@@ -99,12 +111,15 @@ fun ConversationsScreen(
             contentPadding = PaddingValues(bottom = 120.dp)
         ) {
             item(key = "header") {
-                Header(query, { query = it }, net, onLock, onOpenSettings, onNetwork = { showNetwork = true })
+                Header(query, { query = it }, net, onLock, onOpenSettings, onNetwork = { showNetwork = true }, onMedia = onOpenMedia)
             }
+            item(key = "spy") { SpyBanner() }
             if (requests.isNotEmpty()) {
                 item(key = "requests") { Box(Modifier.animateItem(Motion.soft(), Motion.soft(IntOffset.VisibilityThreshold), Motion.soft())) { RequestsBanner(requests.size, onAddContact) } }
             }
-            if (threads.isEmpty()) {
+            if (loaded == null) {
+                items(4, key = { "skeleton-$it" }) { SkeletonRow(it) }
+            } else if (threads.isEmpty()) {
                 item(key = "empty") { EmptyState() }
             } else {
                 items(shown, key = { it.id }) { t ->
@@ -166,7 +181,8 @@ private fun Header(
     net: NetworkStatus,
     onLock: () -> Unit,
     onSettings: () -> Unit,
-    onNetwork: () -> Unit
+    onNetwork: () -> Unit,
+    onMedia: () -> Unit
 ) {
     Column(
         Modifier.statusBarsPadding().padding(start = 20.dp, end = 12.dp, top = 16.dp, bottom = 8.dp),
@@ -174,6 +190,7 @@ private fun Header(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Conversations", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
+            IconAction(LineIcons.Image, "Médias", onMedia)
             IconAction(LineIcons.Lock, "Verrouiller", onLock)
             IconAction(LineIcons.Settings, "Réglages", onSettings)
         }
@@ -222,7 +239,7 @@ private fun ThreadRow(t: ThreadSummary, names: Map<Int, String>?, onClick: () ->
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Avatar(t.title, highlighted = t.verified)
+        Avatar(t.title, highlighted = t.verified, art = t.art())
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(t.title, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -231,6 +248,7 @@ private fun ThreadRow(t: ThreadSummary, names: Map<Int, String>?, onClick: () ->
             val preview = when {
                 t.lastBody == null && group -> if (t.memberCount > 1) "Groupe · ${t.memberCount} membres" else "Groupe"
                 t.lastBody == null -> "Nouvelle conversation"
+                t.lastBody == Integrity.REJECTED -> "Message rejeté"
                 t.lastSender?.startsWith("sys:") == true ->
                     if (t.lastBody?.endsWith("recording") == true) "Enregistrement de l'écran signalé" else "Capture d'écran signalée"
                 group -> {
@@ -266,6 +284,25 @@ private fun ThreadRow(t: ThreadSummary, names: Map<Int, String>?, onClick: () ->
                     }
                 }
             }
+        }
+    }
+}
+
+/** Ligne d'attente, le temps que la base réponde (quelques dizaines de millisecondes, au plus). */
+@Composable
+private fun SkeletonRow(i: Int) {
+    val pulse by rememberInfiniteTransition(label = "attente").animateFloat(
+        0.35f, 0.7f, infiniteRepeatable(tween(700, easing = LinearEasing), RepeatMode.Reverse), label = "pulsation"
+    )
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp).alpha(pulse),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Box(Modifier.size(50.dp).background(Palette.Surface, CircleShape))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.fillMaxWidth(if (i % 2 == 0) 0.55f else 0.4f).height(14.dp).background(Palette.Surface, RoundedCornerShape(7.dp)))
+            Box(Modifier.fillMaxWidth(if (i % 2 == 0) 0.8f else 0.7f).height(12.dp).background(Palette.Surface, RoundedCornerShape(6.dp)))
         }
     }
 }

@@ -59,7 +59,9 @@ data class ThreadSummary(
     /** Membres actifs, pour un groupe. */
     val memberCount: Int,
     /** Contact appairé avant Olm : conversation archivée. */
-    val legacy: Boolean = false
+    val legacy: Boolean = false,
+    /** Clé d'identité du contact : son image en découle. Nulle pour un groupe ou un ancien contact. */
+    val peerIdentity: ByteArray? = null
 )
 
 const val SENDER_ME = "me"
@@ -309,4 +311,18 @@ data class AttachmentMeta(
     val kind: Int = KIND_PHOTO,
     val durationMs: Int = 0,
     val waveform: ByteArray? = null
+)
+
+/** Média d'une conversation pour la galerie : métadonnées seulement, jamais les octets. */
+data class MediaItem(
+    val messageId: String,
+    val threadId: String,
+    val kind: Int,
+    val state: Int,
+    val width: Int,
+    val height: Int,
+    val length: Int,
+    val durationMs: Int,
+    val time: Long,
+    val mine: Boolean
 )

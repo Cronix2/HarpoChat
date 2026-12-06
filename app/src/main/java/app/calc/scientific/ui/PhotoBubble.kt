@@ -121,7 +121,7 @@ private const val BUBBLE_SIDE = 720
 private const val VIEWER_SIDE = 2048
 
 /** Décode un JPEG réduit à [maxSide] px environ (puissance de 2), sans copie sur le disque. */
-private fun decode(bytes: ByteArray, maxSide: Int): ImageBitmap? {
+internal fun decode(bytes: ByteArray, maxSide: Int): ImageBitmap? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
     var sample = 1

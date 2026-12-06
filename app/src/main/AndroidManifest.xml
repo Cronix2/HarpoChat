@@ -33,6 +33,8 @@
         Démarrage du téléphone (permission normale, sans demande) : relance de la réception en
         arrière-plan si elle est activée, et maintien de la tâche quotidienne d'effacement après inactivité.
     -->
+    <!-- Vibration nette à l'appui long sur « = » et à l'ouverture (permission normale, sans demande). -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Demande d'exclusion de l'économie de batterie, proposée dans les réglages de réception. -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />

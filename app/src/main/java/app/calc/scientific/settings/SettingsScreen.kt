@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 package app.calc.scientific.settings
 
+import app.calc.scientific.security.SpyWatch
+import app.calc.scientific.ui.rememberSpyState
 import android.Manifest
 import android.provider.Settings
 import android.os.PowerManager
@@ -59,6 +61,7 @@ import app.calc.scientific.data.DemoData
 import app.calc.scientific.bg.BackgroundPrefs
 import app.calc.scientific.messaging.ReadReceipts
 import app.calc.scientific.security.Inactivity
+import app.calc.scientific.security.AttemptGuard
 import app.calc.scientific.bg.ResultService
 import app.calc.scientific.data.EphemeralChoice
 import app.calc.scientific.security.AppLock
@@ -88,6 +91,7 @@ fun SettingsScreen(session: Session, appLock: AppLock, onBack: () -> Unit, onCha
     val ctx = LocalContext.current
     var inactivityDays by remember { mutableIntStateOf(Inactivity.days(ctx)) }
     var inactivityMenu by remember { mutableStateOf(false) }
+    var guardOn by remember { mutableStateOf(AttemptGuard.enabled(ctx)) }
     var background by remember { mutableStateOf(BackgroundPrefs.isEnabled(ctx)) }
     // Économie de batterie (mode Doze) : l'exclusion rend la réception app verrouillée plus fiable.
     val power = remember { ctx.getSystemService(PowerManager::class.java) }
@@ -144,6 +148,14 @@ fun SettingsScreen(session: Session, appLock: AppLock, onBack: () -> Unit, onCha
                 Check("Captures et enregistrement d'écran bloqués", ok = true)
                 Check("Clavier sans apprentissage", ok = true)
                 Check("Aucune sauvegarde hors du téléphone", ok = true)
+                // Surveillance de l'écran : relue à chaque retour au premier plan.
+                val (spyServices, obscured) = rememberSpyState()
+                when (SpyWatch.level(spyServices.filter { !it.reader }, false)) {
+                    SpyWatch.Level.NONE -> if (spyServices.isEmpty()) Check("Aucun service ne lit l'écran", ok = true)
+                        else Check("Outil d'accessibilité actif : ${spyServices.joinToString { it.label }}", ok = false)
+                    else -> Check("Service pouvant lire l'écran : ${spyServices.filter { !it.reader }.joinToString { it.label }}", ok = false)
+                }
+                Check(if (obscured) "Une fenêtre s'est affichée par-dessus l'app" else "Aucune fenêtre par-dessus l'app", ok = !obscured)
             }
 
             Group("Codes") {
@@ -165,6 +177,16 @@ fun SettingsScreen(session: Session, appLock: AppLock, onBack: () -> Unit, onCha
                     }
                 }
             }
+            Group("Essais ratés") {
+                SettingRow("Bloquer après 5 essais ratés", if (guardOn) "Activé" else "Désactivé", onClick = {
+                    guardOn = !guardOn
+                    AttemptGuard.setEnabled(ctx, guardOn)
+                })
+            }
+            Text(
+                "Après 5 codes faux, l'appui long sur « = » est ignoré 1 minute, puis 5, 15 et 60 minutes. La calculatrice continue de calculer ; le bon code remet le compteur à zéro.",
+                style = MaterialTheme.typography.bodySmall, color = Palette.Faint, modifier = Modifier.padding(horizontal = 4.dp)
+            )
             Text(
                 "Si l'espace privé n'est pas ouvert pendant ce délai, tout est effacé en silence, comme avec le code d'effacement. Le décompte repart à chaque ouverture.",
                 style = MaterialTheme.typography.bodySmall, color = Palette.Faint, modifier = Modifier.padding(horizontal = 4.dp)
@@ -211,6 +233,12 @@ fun SettingsScreen(session: Session, appLock: AppLock, onBack: () -> Unit, onCha
             }
             Text(
                 "Activés, vos contacts voient « lu » quand vous ouvrez leurs messages, et vous voyez le leur. Désactivés, ni l'un ni l'autre : personne ne sait quand vous lisez.",
+                style = MaterialTheme.typography.bodySmall, color = Palette.Faint, modifier = Modifier.padding(horizontal = 4.dp)
+            )
+
+            GroupLabel("À propos")
+            Text(
+                "Images des contacts : dessins de game-icons.net, par Lorc, Delapouite, Caro Asercion, Skoll, DarkZaitzev et Cathelineau, sous licence Creative Commons BY 3.0. Lecture des QR codes : ZXing (Apache 2.0). Chiffrement : vodozemac (Apache 2.0) et SQLCipher (BSD).",
                 style = MaterialTheme.typography.bodySmall, color = Palette.Faint, modifier = Modifier.padding(horizontal = 4.dp)
             )
 

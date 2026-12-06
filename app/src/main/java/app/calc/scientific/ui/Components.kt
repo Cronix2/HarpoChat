@@ -112,9 +112,13 @@ fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modi
     }
 }
 
-/** Avatar à initiale. Les contacts vérifiés reçoivent la teinte d'accent. */
+/**
+ * Avatar : le dessin de l'animal ([art]) quand il est connu, l'initiale sinon (ancien contact).
+ * Les contacts vérifiés reçoivent la teinte d'accent.
+ */
 @Composable
-fun Avatar(name: String, size: Dp = 50.dp, highlighted: Boolean = false) {
+fun Avatar(name: String, size: Dp = 50.dp, highlighted: Boolean = false, art: AvatarArt? = null) {
+    if (art != null) return AnimalAvatar(art, size, highlighted)
     Box(
         Modifier.size(size).background(if (highlighted) Palette.MintAvatar else Palette.Avatar, CircleShape),
         contentAlignment = Alignment.Center

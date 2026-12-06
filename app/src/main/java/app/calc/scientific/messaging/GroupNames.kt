@@ -92,6 +92,12 @@ object GroupNames {
 
     fun isFeminine(animal: String): Boolean = ANIMALS.first { it.first == animal }.second
 
+    /** Tous les animaux (pour vérifier que chacun a son dessin). */
+    internal val animals: List<String> get() = ANIMALS.map { it.first }
+
+    /** Animal d'un nom généré (« Loutre placide » → « Loutre »), nul si le nom n'en commence pas par un. */
+    fun animalOf(name: String): String? = name.substringBefore(' ').takeIf { a -> ANIMALS.any { it.first == a } }
+
     /**
      * Nom donné à un nouveau contact, tiré de sa clé d'identité : personne ne choisit le nom sous
      * lequel il apparaît chez l'autre. On le renomme ensuite à sa guise.
