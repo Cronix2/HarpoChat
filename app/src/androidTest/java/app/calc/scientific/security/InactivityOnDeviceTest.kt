@@ -16,7 +16,9 @@ import org.junit.runner.RunWith
 class InactivityOnDeviceTest {
     private val ctx = InstrumentationRegistry.getInstrumentation().targetContext
     private val day = 86_400_000L
-    private val now = 20_000 * day
+    // Date du jour : la vraie tâche quotidienne, programmée par ces tests, peut tourner aussitôt et
+    // effacerait réellement l'app si la date de référence était ancienne.
+    private val now = System.currentTimeMillis()
 
     @After fun reset() = Inactivity.setDays(ctx, 0)
 
@@ -36,7 +38,7 @@ class InactivityOnDeviceTest {
     }
 
     @Test fun tache_quotidienne_programmee_puis_annulee() {
-        Inactivity.setDays(ctx, 30, now)
+        Inactivity.setDays(ctx, 30)
         assertEquals(1, jobs())
         Inactivity.setDays(ctx, 0, now)
         assertEquals(0, jobs())

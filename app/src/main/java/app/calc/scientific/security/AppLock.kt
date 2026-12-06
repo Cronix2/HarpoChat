@@ -214,8 +214,12 @@ class AppLock(
     }
 
     private fun wipeFiles() {
+        // Toutes les bases (la nôtre et celles d'éventuelles bibliothèques), puis tous les fichiers privés.
         context.deleteDatabase(AppDatabase.FILE_NAME)
+        context.databaseList().forEach { context.deleteDatabase(it) }
         listOf(context.filesDir, context.cacheDir, context.noBackupFilesDir, context.codeCacheDir)
             .forEach { dir -> dir.listFiles()?.forEach(File::deleteRecursively) }
+        // Préférences : déjà vidées (coffre, réception, inactivité) ; leurs fichiers disparaissent aussi.
+        File(context.applicationInfo.dataDir, "shared_prefs").listFiles()?.forEach(File::delete)
     }
 }
