@@ -51,6 +51,7 @@ import app.calc.scientific.data.ChatRepository
 import app.calc.scientific.data.DemoData
 import app.calc.scientific.bg.BackgroundPrefs
 import app.calc.scientific.messaging.ReadReceipts
+import app.calc.scientific.security.Inactivity
 import app.calc.scientific.bg.ResultService
 import app.calc.scientific.data.EphemeralChoice
 import app.calc.scientific.security.AppLock
@@ -78,6 +79,8 @@ fun SettingsScreen(session: Session, appLock: AppLock, onBack: () -> Unit, onCha
     var readReceipts by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { readReceipts = ReadReceipts.enabled(session.db) }
     val ctx = LocalContext.current
+    var inactivityDays by remember { mutableStateOf(Inactivity.days(ctx)) }
+    var inactivityMenu by remember { mutableStateOf(false) }
     var background by remember { mutableStateOf(BackgroundPrefs.isEnabled(ctx)) }
     // La demande de permission s'affiche par-dessus l'app : pas de verrouillage pendant ce temps.
     val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -131,7 +134,27 @@ fun SettingsScreen(session: Session, appLock: AppLock, onBack: () -> Unit, onCha
 
             Group("Codes") {
                 SettingRow("Code secret et code d'effacement", "Modifier", onClick = onChangeCodes)
+                Box {
+                    SettingRow(
+                        "Effacer après une longue inactivité",
+                        if (inactivityDays == 0) "Désactivé" else "$inactivityDays jours",
+                        onClick = { inactivityMenu = true }
+                    )
+                    DropdownMenu(expanded = inactivityMenu, onDismissRequest = { inactivityMenu = false }, containerColor = Palette.Sheet) {
+                        Inactivity.CHOICES.forEach { d ->
+                            DropdownMenuItem(text = { Text(if (d == 0) "Désactivé" else "$d jours sans ouvrir l'espace privé") }, onClick = {
+                                inactivityMenu = false
+                                inactivityDays = d
+                                Inactivity.setDays(ctx, d)
+                            })
+                        }
+                    }
+                }
             }
+            Text(
+                "Si l'espace privé n'est pas ouvert pendant ce délai, tout est effacé en silence, comme avec le code d'effacement. Le décompte repart à chaque ouverture.",
+                style = MaterialTheme.typography.bodySmall, color = Palette.Faint, modifier = Modifier.padding(horizontal = 4.dp)
+            )
             Group("Réception") {
                 SettingRow("Réception en arrière-plan", if (background) "Activée" else "Désactivée", onClick = ::toggleBackground)
             }

@@ -29,6 +29,11 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!--
+        Démarrage du téléphone (permission normale, sans demande) : relance de la réception en
+        arrière-plan si elle est activée, et maintien de la tâche quotidienne d'effacement après inactivité.
+    -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application
         android:name=".CalcApp"
@@ -52,6 +57,11 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Contrôle quotidien de l'effacement après inactivité (option, désactivée par défaut). -->
+        <service
+            android:name=".security.InactivityJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
         <service
             android:name=".bg.ResultService"
             android:exported="false"

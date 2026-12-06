@@ -144,6 +144,7 @@ class AppLock(
                     Session(context, db, r.dbKey, CoroutineScope(SupervisorJob() + Dispatchers.IO + SESSION_ERRORS), dropBox)
                 )
                 ResultService.clearResult(context)
+                Inactivity.recordUnlock(context)
                 AttemptOutcome.UNLOCKED
             }
             Vault.UnlockResult.Duress -> {
@@ -188,6 +189,17 @@ class AppLock(
         externalActivityInFlight = inFlight
     }
 
+    /**
+     * Effacement après une longue inactivité, si l'option est active et le délai dépassé : même
+     * destruction que le code d'effacement, silencieuse. Rend vrai si tout a été effacé.
+     */
+    fun wipeIfInactive(): Boolean {
+        if (!vault.isConfigured() || !Inactivity.shouldWipe(context)) return false
+        wipeEverything()
+        _state.value = LockState.NeedsSetup
+        return true
+    }
+
     /** Après effacement, l'app redevient vierge : au prochain démarrage → configuration. */
     fun isConfigured() = vault.isConfigured()
 
@@ -197,6 +209,7 @@ class AppLock(
         BackgroundPrefs.setEnabled(context, false)
         dropBox.wipe()
         vault.wipe()
+        Inactivity.clear(context)
         wipeFiles()
     }
 
