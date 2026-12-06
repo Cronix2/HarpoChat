@@ -235,6 +235,7 @@ private fun ThreadRow(t: ThreadSummary, names: Map<Int, String>?, onClick: () ->
             val preview = when {
                 t.lastBody == null && group -> if (t.memberCount > 1) "Groupe · ${t.memberCount} membres" else "Groupe"
                 t.lastBody == null -> "Nouvelle conversation"
+                t.lastBody == Integrity.REJECTED -> "Message rejeté"
                 t.lastSender?.startsWith("sys:") == true ->
                     if (t.lastBody?.endsWith("recording") == true) "Enregistrement de l'écran signalé" else "Capture d'écran signalée"
                 group -> {

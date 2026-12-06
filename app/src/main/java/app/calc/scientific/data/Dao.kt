@@ -68,6 +68,10 @@ interface ThreadDao {
 
 @Dao
 interface MessageDao {
+    /** Date du dernier message de [sender] dans le fil (lignes système de rejet). */
+    @Query("SELECT MAX(time) FROM messages WHERE threadId = :threadId AND sender = :sender")
+    suspend fun lastTimeFrom(threadId: String, sender: String): Long?
+
     @Query("SELECT * FROM messages WHERE threadId = :threadId ORDER BY time ASC")
     fun messagesFlow(threadId: String): Flow<List<MessageEntity>>
 
