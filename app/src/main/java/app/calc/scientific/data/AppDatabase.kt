@@ -122,11 +122,18 @@ abstract class AppDatabase : RoomDatabase() {
         /** Réponses citées, spoilers des médias et listes de diffusion (v1.1). */
         val MIGRATION_10_11 = object : Migration(10, 11) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL("ALTER TABLE `messages` ADD COLUMN `replyTo` TEXT")
-                db.execSQL("ALTER TABLE `messages` ADD COLUMN `spoiler` INTEGER NOT NULL DEFAULT 0")
+                // Ajout seulement si la colonne manque : la migration peut être rejouée sans erreur.
+                if (!hasColumn(db, "messages", "replyTo")) db.execSQL("ALTER TABLE `messages` ADD COLUMN `replyTo` TEXT")
+                if (!hasColumn(db, "messages", "spoiler")) db.execSQL("ALTER TABLE `messages` ADD COLUMN `spoiler` INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("CREATE TABLE IF NOT EXISTS `broadcast_members` (`listId` TEXT NOT NULL, `threadId` TEXT NOT NULL, PRIMARY KEY(`listId`, `threadId`))")
             }
         }
+
+        private fun hasColumn(db: SupportSQLiteDatabase, table: String, column: String): Boolean =
+            db.query("PRAGMA table_info(`$table`)").use { c ->
+                val name = c.getColumnIndex("name")
+                generateSequence { if (c.moveToNext()) c.getString(name) else null }.any { it == column }
+            }
 
         /**
          * Ouvre la base chiffrée avec [key] (32 octets issus du coffre).

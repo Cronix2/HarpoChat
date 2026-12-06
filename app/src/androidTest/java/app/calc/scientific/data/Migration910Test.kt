@@ -25,7 +25,7 @@ class Migration910Test {
             db.execSQL("INSERT INTO `groups` (id, isAdmin, adminThreadId, myRank, signingSeed, generation, secret, nextRank, state, createdAt) VALUES ('g', 0, 't-admin', 2, x'01', 4, x'02', 0, 0, 9)")
             db.version = 9
         }
-        val db = Room.databaseBuilder(ctx, AppDatabase::class.java, name).addMigrations(AppDatabase.MIGRATION_9_10).build()
+        val db = Room.databaseBuilder(ctx, AppDatabase::class.java, name).addMigrations(AppDatabase.MIGRATION_9_10, AppDatabase.MIGRATION_10_11).build()
         try {
             val g = db.groupDao().group("g")!!
             assertEquals(0, g.adminRank)
