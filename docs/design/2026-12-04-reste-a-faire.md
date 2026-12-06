@@ -37,7 +37,8 @@
   - messages rejetés et messages jamais remis signalés ;
   - alerte quand un service peut lire l'écran ou qu'une fenêtre le recouvre ;
   - suppression d'un contact actuel ;
-  - chargements sans saut.
+  - chargements sans saut ;
+  - code leurre, qui ouvre un espace factice sans réseau (note `2026-12-06-code-leurre-design.md`).
 
 ## À faire
 
@@ -62,9 +63,9 @@ Tout ce qui relève de l'app est fait. Restent des points qui dépendent d'autre
 - Une simple clé de session de groupe reçue app verrouillée déclenche la notification « Nouveau résultat » sans message à lire : le service ne peut pas la distinguer sans déchiffrer.
 - Le transfert du rôle d'administrateur n'est possible que vers un membre qui connaît tous les autres.
 - Le volume d'un envoi de média reste visible sur le réseau, atténué par les paliers (décision du 2026-12-04).
+- Code leurre : une analyse des fichiers du téléphone montre que la base factice contient des données (sa taille), sans pouvoir les lire.
 
 ### 4. Reporté
 
 - **Diffusion** (un expéditeur, des destinataires qui ne se voient pas).
-- **Tests sur appareil dans la CI** : ils passent à la main sur l'émulateur (109 tests).
-- **Code leurre** : conçu, en attente de l'accord du porteur du projet sur ses détails de sécurité.
+- **Tests sur appareil dans la CI** : ils passent à la main sur l'émulateur (111 tests).
